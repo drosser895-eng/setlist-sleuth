@@ -8,6 +8,8 @@ import NFTRewards from './components/NFTRewards';
 import NFTMintModal from './components/NFTMintModal';
 import BlazeTV from './pages/BlazeTV';
 import { BLAZETV_CONFIG } from './data/blazetvMock.js';
+import FireStudioLite from './pages/FireStudio';
+import { FIRESTUDIO_CONFIG } from './config/fireStudioConfig';
 
 // --- CONFIGURATION ---
 const CLIENT_ID = "ecc32427a19c4d9fa2927233215967ee";
@@ -435,6 +437,9 @@ function App() {
             {BLAZETV_CONFIG.enabled && (
               <button className={`nav-btn ${view === 'blazetv' ? 'active' : ''}`} onClick={() => setView('blazetv')}>BlazeTV</button>
             )}
+            {FIRESTUDIO_CONFIG.enabled && (
+              <button className={`nav-btn ${view === 'firestudio' ? 'active' : ''}`} onClick={() => setView('firestudio')}>🔥 FireStudio</button>
+            )}
             <button className={`nav-btn ${view === 'label' ? 'active' : ''}`} onClick={() => setView('label')}>Blaze Records</button>
             <button className={`nav-btn ${view === 'infinite' ? 'active' : ''}`} onClick={() => setView('infinite')}>Infinite AI</button>
             <button className={`nav-btn ${view === 'admin' ? 'active' : ''}`} onClick={() => setView('admin')}>Creator Dashboard</button>
@@ -504,6 +509,7 @@ function App() {
       {view === 'label' && <BlazeLabel />}
       {view === 'infinite' && <InfiniteMode />}
       {view === 'blazetv' && <BlazeTV />}
+      {view === 'firestudio' && <FireStudioLite />}
       {view === 'lobby' && <GlobalLobby onExit={() => setView('dashboard')} />}
 
       {view === 'money-legal' && (
