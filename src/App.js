@@ -12,6 +12,8 @@ import FireStudioLite from './pages/FireStudio';
 import { FIRESTUDIO_CONFIG } from './config/fireStudioConfig';
 import HiveMindWidget from './components/HiveMindWidget';
 import { HIVEMIND_WIDGET_CONFIG } from './config/hiveMindWidgetConfig';
+import CatBotPanel from './components/CatBotPanel';
+import { CATBOT_CONFIG } from './config/catbotConfig';
 
 // --- CONFIGURATION ---
 const CLIENT_ID = "ecc32427a19c4d9fa2927233215967ee";
@@ -375,6 +377,7 @@ function App() {
   const [currentSong, setCurrentSong] = useState(null);
   const [selectedNFT, setSelectedNFT] = useState(null);
   const [showNFTMintModal, setShowNFTMintModal] = useState(false);
+  const [showCatBotPanel, setShowCatBotPanel] = useState(false);
 
   useEffect(() => {
     // Initialize Hive Mind
@@ -577,6 +580,53 @@ function App() {
       {/* Hive Mind Widget (NEW) */}
       {HIVEMIND_WIDGET_CONFIG.enabled && (
         <HiveMindWidget status={hiveStatus} />
+      )}
+
+      {/* CatBot Panel (NEW) */}
+      {CATBOT_CONFIG.enabled && (
+        <>
+          {/* CatBot Chat Panel */}
+          <CatBotPanel
+            isOpen={showCatBotPanel}
+            onClose={() => setShowCatBotPanel(false)}
+            view={view}
+          />
+
+          {/* CatBot Button */}
+          <button
+            onClick={() => setShowCatBotPanel(!showCatBotPanel)}
+            style={{
+              position: 'fixed',
+              bottom: '20px',
+              right: '20px',
+              width: '60px',
+              height: '60px',
+              borderRadius: '50%',
+              background: 'linear-gradient(135deg, #ff0055 0%, #ff3366 100%)',
+              border: '3px solid #ffcc00',
+              color: '#fff',
+              fontSize: '2em',
+              cursor: 'pointer',
+              boxShadow: '0 0 30px rgba(255,0,85,0.5)',
+              zIndex: 999,
+              transition: 'all 0.3s ease',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.boxShadow = '0 0 50px rgba(255,0,85,0.8), 0 0 20px rgba(255,204,0,0.6)';
+              e.currentTarget.style.transform = 'scale(1.1)';
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.boxShadow = '0 0 30px rgba(255,0,85,0.5)';
+              e.currentTarget.style.transform = 'scale(1)';
+            }}
+            title="Chat with CatBot"
+          >
+            🐱
+          </button>
+        </>
       )}
 
       {/* Legacy hive-status (kept for CSS compatibility) - can be removed later */}
