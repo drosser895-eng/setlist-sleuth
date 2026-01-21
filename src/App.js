@@ -10,6 +10,8 @@ import BlazeTV from './pages/BlazeTV';
 import { BLAZETV_CONFIG } from './data/blazetvMock.js';
 import FireStudioLite from './pages/FireStudio';
 import { FIRESTUDIO_CONFIG } from './config/fireStudioConfig';
+import HiveMindWidget from './components/HiveMindWidget';
+import { HIVEMIND_WIDGET_CONFIG } from './config/hiveMindWidgetConfig';
 
 // --- CONFIGURATION ---
 const CLIENT_ID = "ecc32427a19c4d9fa2927233215967ee";
@@ -572,7 +574,13 @@ function App() {
         }}
       />
 
-      <div className="hive-status">
+      {/* Hive Mind Widget (NEW) */}
+      {HIVEMIND_WIDGET_CONFIG.enabled && (
+        <HiveMindWidget status={hiveStatus} />
+      )}
+
+      {/* Legacy hive-status (kept for CSS compatibility) - can be removed later */}
+      <div className="hive-status" style={{ display: 'none' }}>
         <div className={`hive-dot ${hiveStatus}`}></div>
         <span>HIVE MIND: {hiveStatus.toUpperCase()}</span>
       </div>
