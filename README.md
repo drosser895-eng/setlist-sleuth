@@ -30,6 +30,8 @@ Then open http://localhost:5173. The pages reload as you change the code.
 
 Copy `.env.example` to `.env`. It says what each setting does. Only `DATABASE_URL` is needed on your own computer. A live site also needs `PUBLIC_URL`, a `MEDIA_DIR` on a disk that is kept, and `TRUST_PROXY`. Never put `.env` in git.
 
+Converting video uses the most processor time. `TRANSCODE_JOBS` is how many videos are converted at once: keep it at 1. `TRANSCODE_THREADS` is how many processors each one uses, and is normally all of them. In a container that is only allowed part of the machine, set it by hand to the number of processors you pay for, because the server sees the whole machine. A 3-minute 1080p video can be played about 60 seconds after the upload on 1 processor, and 43 seconds on 2.
+
 `npm start` reads settings from the environment, not from `.env`. To use the file: `node --env-file=.env server/index.js`.
 
 ## Make the first admin
@@ -58,7 +60,7 @@ The button reads `render.yaml` from the main branch, so merge this code first. I
 scripts/deploy.sh
 ```
 
-It checks the settings, installs, builds, runs every test, updates the database, starts the new version on a spare port, loads real pages from it, and only then restarts the live site and checks that too. If anything fails it stops, names the step and exits with an error, and the site that was running stays up. If it fails at "restart" or "live check", the new version is already in place: go back to the last good version in git and run it again.
+It checks the settings, installs, builds, runs every test, updates the database, starts the new version on a spare port, opens it in a real browser, and only then restarts the live site and checks that too. It also stops if too few tests ran, or if the page is blank or crashes. If anything fails it stops, names the step and exits with an error, and the site that was running stays up. If it fails at "restart" or "live check", the new version is already in place: go back to the last good version in git and run it again.
 
 Run one copy of the server only. The limits on sign-in tries are kept in its memory, and the videos are on its disk.
 
@@ -82,7 +84,11 @@ WantedBy=multi-user.target
 
 ### Behind a proxy
 
-`TRUST_PROXY` is how many proxies sit between visitors and the server. If it is too low, everyone shares one limit on sign-in tries. If it is too high, people can dodge the limit. Check it after the first deploy: enter a wrong password over and over on your phone until the site says to wait, then try to sign in from a different network. If that is blocked too, raise `TRUST_PROXY` by one.
+`TRUST_PROXY` is how many proxies sit between visitors and the server. Get it right, because views are limited per address: 15 a minute, 200 a day, and 20 a day for one video. **If it is too low, every visitor seems to have the same address, so the whole site barely counts any views** and everyone shares one limit on sign-in tries. If it is too high, people can fake their address and dodge the limits.
+
+Use 1 for a single nginx or Caddy, or 2 if Cloudflare is in front of that as well. BlazeTV itself only speaks http, so an `https` address always means at least one proxy: `scripts/deploy.sh` and the Docker image refuse to go on if `TRUST_PROXY` is 0 then. The server also writes one warning in its log when it is 0 and a proxy is sending visitors.
+
+Nothing can spot a number that is above 0 but still too low, so check it by hand after the first deploy: enter a wrong password over and over on your phone until the site says to wait, then try to sign in from a different network. If that is blocked too, raise `TRUST_PROXY` by one.
 
 ## Back up and restore
 

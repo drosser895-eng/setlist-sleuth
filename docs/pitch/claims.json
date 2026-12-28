@@ -1,10 +1,10 @@
 {
-  "Independent artists post music videos, and fans tap along to the song like a game.": {
+  "On BlazeTV, independent artists can post music videos, and fans can tap along to the song like a game.": {
     "type": "test",
     "file": "tests/security/journey.test.js",
     "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
   },
-  "Fans tip the artist on the artist's own page, and BlazeTV takes nothing.": {
+  "Fans can tip the artist on the artist's own page, and BlazeTV takes nothing.": {
     "type": "test",
     "file": "tests/security/journey.test.js",
     "name": "a tip goes straight to the artist's own page, with nothing of ours in between"
@@ -38,7 +38,7 @@
     "file": "tests/web/journeys.test.js",
     "name": "a stranger watches, plays, signs up, ranks, tips and shares"
   },
-  "If the connection drops in the middle of an upload, it carries on where it stopped.": {
+  "If the connection drops in the middle of an upload, it can carry on from where it stopped.": {
     "type": "test",
     "file": "tests/media/upload.test.js",
     "name": "a piece cut off by a lost connection leaves nothing behind and the upload carries on"
@@ -58,34 +58,42 @@
     "file": "tests/arena/rounds.test.js",
     "name": "a claimed score is ignored"
   },
-  "Every contest is free to enter.": {
+  "Entering a contest is free.": {
     "type": "test",
     "file": "tests/security/journey.test.js",
     "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
   },
-  "Search finds a song even when you spell it wrong.": {
+  "Search can find a song even with a small spelling mistake.": {
     "type": "test",
     "file": "tests/media/browse.test.js",
     "name": "search ranks title over artist over description, forgives typos and accents, and follows a rename"
   },
-  "A person checks an artist's first video before the public can see it.": {
+  "An artist's first video stays hidden until a person approves it.": {
     "type": "test",
     "file": "tests/security/journey.test.js",
     "name": "nobody can see an artist's first video until a person approves it"
   },
-  "A copyright report goes to a person, who can take the video down.": {
+  "You can report a stolen video, and an admin can take it down.": {
     "type": "test",
-    "file": "tests/core/admin.test.js",
-    "name": "acting on a report takes the video down; dismissing leaves it"
+    "file": "tests/web/journeys.test.js",
+    "name": "someone reports a stolen video and an admin takes it down"
   },
   "No contest can show a prize while prizes are switched off, which is how the site comes.": {
     "type": "test",
     "file": "tests/core/admin.test.js",
     "name": "contests: made, edited, closed and cancelled"
   },
-  "Nobody uses BlazeTV yet: we plan to open to the public once the first 10 artists have uploaded, so these numbers start at zero.": {
+  "We plan to open to the public once the first 10 artists have uploaded.": {
     "type": "plan",
-    "whileZero": "total.views"
+    "until": {
+      "key": "total.artists",
+      "reaches": 10
+    }
+  },
+  "These numbers come from the live site, so a zero means nobody.": {
+    "type": "test",
+    "file": "tests/core/numbers.test.js",
+    "name": "a new site shows zeros and claims nothing"
   },
   "Artists with a video up: {{total.artists}}": {
     "type": "number",
@@ -103,7 +111,7 @@
     "type": "number",
     "key": "total.tipClicks"
   },
-  "They come from the site's own public numbers, which leave out staff and test accounts.": {
+  "They leave out staff and test accounts.": {
     "type": "test",
     "file": "tests/core/numbers.test.js",
     "name": "people are counted once, and staff and test accounts never"
@@ -114,7 +122,7 @@
   "We plan never to take a share of tips, charge people to enter, or sell coins or tokens.": {
     "type": "plan"
   },
-  "We are raising $1.5 million in a seed round.": {
+  "We plan to raise $1.5 million in a seed round.": {
     "type": "plan"
   },
   "We plan to spend it on bringing in artists, on people to run and check the site, and on getting it in front of fans.": {
@@ -127,19 +135,23 @@
     "type": "plan"
   },
   "We hope artists will bring their fans, but we plan to find out with 10 of them before spending much.": {
-    "type": "plan"
+    "type": "plan",
+    "until": {
+      "key": "total.artists",
+      "reaches": 10
+    }
   },
   "We plan to get a lawyer's written yes before any contest has a prize.": {
     "type": "plan"
   },
-  "We plan to have a person check the top of a contest before anyone wins, because no game can catch every program that plays like a human.": {
+  "We plan to have a person check the top of a contest before anyone wins, because our own checks can't catch every program that plays like a human.": {
     "type": "plan"
   },
   "Most of the code was written by an AI coding assistant, and all of it is public.": {
     "type": "source",
     "url": "https://github.com/drosser895-eng/setlist-sleuth/commits",
     "checked": "2026-12-28",
-    "says": "The project's public commit history: the commits that make up BlazeTV carry a Co-Authored-By line for an AI coding assistant."
+    "says": "The project's public commit history: the commits that make up BlazeTV carry a Co-Authored-By line for an AI coding assistant, and anyone can open the repository."
   },
   "We ask you to try it on your phone before you talk to us.": {
     "type": "plan"
@@ -149,22 +161,22 @@
     "file": "tests/security/journey.test.js",
     "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
   },
-  "Independent artists post their music videos here.": {
+  "Independent artists can post their music videos here.": {
     "type": "test",
     "file": "tests/security/journey.test.js",
     "name": "nobody can see an artist's first video until a person approves it"
   },
-  "You tap along to the song, and your best score goes on the board.": {
+  "You can tap along to the song, and if you sign up, your best score goes on the board.": {
     "type": "test",
     "file": "tests/arena/rounds.test.js",
     "name": "boards keep the best round of each person; ties go to whoever was first; staff, test and banned accounts stay off"
   },
-  "If you like the artist, you tip them on their own page and BlazeTV takes nothing.": {
+  "If you like the artist, you can tip them on their own page, and BlazeTV takes nothing.": {
     "type": "test",
     "file": "tests/security/journey.test.js",
     "name": "a tip goes straight to the artist's own page, with nothing of ours in between"
   },
-  "We are raising $50,000 to open BlazeTV to the public.": {
+  "We are asking for $50,000 to open BlazeTV to the public.": {
     "type": "plan"
   },
   "If we reach $250,000, we plan to bring in more artists and run more free contests.": {
@@ -228,11 +240,15 @@
   "For $1,000, we plan to run a free contest on a song you choose from an artist who agrees, with your name on it.": {
     "type": "plan"
   },
-  "We plan never to sell credits, tokens or a better chance of winning, and no reward here has a cash value.": {
+  "We plan never to sell credits, tokens or a better chance of winning, or to give a reward you can swap for cash.": {
     "type": "plan"
   },
   "We hope 10 artists will join and bring their fans, and we plan to tell backers every month how that is going.": {
-    "type": "plan"
+    "type": "plan",
+    "until": {
+      "key": "total.artists",
+      "reaches": 10
+    }
   },
   "We plan to post the public numbers with every update, even when they are bad.": {
     "type": "plan"
@@ -247,7 +263,11 @@
     "type": "plan"
   },
   "Hi [first name], I would like you to be one of the first 10 artists on BlazeTV.": {
-    "type": "plan"
+    "type": "plan",
+    "until": {
+      "key": "total.artists",
+      "reaches": 10
+    }
   },
   "It's a site for music videos where fans can tap along to your song like a game.": {
     "type": "test",
@@ -259,15 +279,19 @@
     "file": "tests/security/journey.test.js",
     "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
   },
-  "Tips go to your own page, such as Ko-fi, PayPal or Cash App, and BlazeTV takes nothing.": {
+  "If a fan tips you, it goes to your own page, such as Ko-fi, PayPal or Cash App, and BlazeTV takes nothing.": {
     "type": "test",
     "file": "tests/core/artists-tips.test.js",
     "name": "a tip click counts once per person, artist and day, then goes to the stored link"
   },
   "I plan to open it to the public after the first 10 artists are on, so I can't promise you an audience yet.": {
-    "type": "plan"
+    "type": "plan",
+    "until": {
+      "key": "total.artists",
+      "reaches": 10
+    }
   },
-  "You can delete your video and our copy of the file goes too, but if a contest on it is running, that has to finish first.": {
+  "You can delete your video and its files come off the site, but if a contest on it is running, that has to finish first.": {
     "type": "test",
     "file": "tests/media/upload.test.js",
     "name": "delete removes the files; a video in an open contest has to wait"

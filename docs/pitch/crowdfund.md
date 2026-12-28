@@ -8,13 +8,13 @@ Draft campaign page. Before you publish it:
 - Kickstarter shows your one goal in its own box. $50,000 is the goal here and $250,000 the stretch.
 -->
 
-Independent artists post their music videos here. You tap along to the song, and your best score goes on the board. If you like the artist, you tip them on their own page and BlazeTV takes nothing.
+Independent artists can post their music videos here. You can tap along to the song, and if you sign up, your best score goes on the board. If you like the artist, you can tip them on their own page, and BlazeTV takes nothing.
 
 ## What we are asking for
 
-We are raising $50,000 to open BlazeTV to the public. If we reach $250,000, we plan to bring in more artists and run more free contests.
+We are asking for $50,000 to open BlazeTV to the public. If we reach $250,000, we plan to bring in more artists and run more free contests.
 
-## What you can try now
+## What works today
 
 - You can watch, play, sign up, tip and share in a phone's browser, with nothing to install.
 - You can watch without an account.
@@ -23,9 +23,9 @@ We are raising $50,000 to open BlazeTV to the public. If we reach $250,000, we p
 - Entering a contest costs nothing.
 - Artists can upload a video, and the game for it is made from the song.
 
-## Who is on it
+## The numbers so far
 
-Nobody uses BlazeTV yet: we plan to open to the public once the first 10 artists have uploaded, so these numbers start at zero.
+We plan to open to the public once the first 10 artists have uploaded. These numbers come from the live site, so a zero means nobody.
 
 - Artists with a video up: {{total.artists}}
 - Videos up: {{total.videos}}
@@ -45,7 +45,7 @@ Nobody uses BlazeTV yet: we plan to open to the public once the first 10 artists
 - For $100, we plan to give you the look and put your name on a thank-you page.
 - For $1,000, we plan to run a free contest on a song you choose from an artist who agrees, with your name on it.
 
-We plan never to sell credits, tokens or a better chance of winning, and no reward here has a cash value.
+We plan never to sell credits, tokens or a better chance of winning, or to give a reward you can swap for cash.
 
 ## What could go wrong
 

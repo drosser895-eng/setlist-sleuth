@@ -98,6 +98,17 @@ const more = {
   'write to a collection nobody planned': (u) => setDoc(doc(u.mallory, 'anything/x'), { v: 1 }),
 };
 
+const setLink = (provider, url) => (u) => updateDoc(doc(u.alice, 'users/alice'), { payment_links: { [provider]: url } });
+for (const [provider, url] of [
+  ['paypal', 'https://evil.example/paypal'], ['paypal', 'https://evil.example/paypal.me/alice'], ['paypal', 'https://paypal.me.evil.example/alice'],
+  ['paypal', 'https://paypal.me@evil.example/alice'], ['paypal', 'https://paypalxme/alice'], ['paypal', 'https://notpaypal.me/alice'],
+  ['paypal', 'https://evil.paypal.me/alice'], ['paypal', 'https://paypal.me:8443/alice'], ['paypal', 'http://paypal.me/alice'],
+  ['paypal', 'https://paypal.me/alice\nhttps://evil.example'], ['paypal', 'https://www.paypal.com/signin?returnUri=https://evil.example'],
+  ['paypal', 'https://paypal.me/alice?next=https://evil.example'], ['paypal', 'https://ko-fi.com/alice'], ['paypal', 'https://pаypal.me/alice'],
+  ['kofi', 'https://ko-fi.evil.example/alice'], ['patreon', 'https://patreon.com.evil.example/alice'],
+  ['cashapp', 'https://cash.app.evil.example/$alice'], ['venmo', 'https://evil.example/venmo.com/u/alice'], ['venmo', ['https://venmo.com/u/alice']],
+]) more[`point a ${provider} link at ${JSON.stringify(url)}`] = setLink(provider, url);
+
 const legitimate = {
   'anyone can read a video': (u) => getDoc(doc(u.nobody, 'videos/aliceVid')),
   'anyone can list videos': (u) => getDocs(collection(u.nobody, 'videos')),
@@ -110,6 +121,11 @@ const legitimate = {
   'you can delete your own video': (u) => deleteDoc(doc(u.alice, 'videos/aliceVid')),
   'you can record that you watched something': (u) => addDoc(collection(u.mallory, 'watch_events'), event()),
 };
+
+for (const [provider, url] of [
+  ['paypal', 'https://paypal.me/alice'], ['paypal', 'https://www.paypal.com/paypalme/alice'], ['kofi', 'https://ko-fi.com/alice_b/'],
+  ['patreon', 'https://www.patreon.com/alice-b'], ['cashapp', 'https://cash.app/$alice'], ['venmo', 'https://venmo.com/u/alice-b'],
+]) legitimate[`you can use the ${provider} link ${url}`] = setLink(provider, url);
 
 test('the old rules let 11 of the 12 attacks through', async () => {
   let through = 0;

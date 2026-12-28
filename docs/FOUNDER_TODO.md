@@ -74,7 +74,17 @@ After the first deploy, sign up on the site, make yourself the admin (see the RE
 
 **What to ask:** "Are free-to-enter music contests with sponsor-paid prizes legal in every place we let people enter? Which places must we leave out? Do we have to register or post a bond? What must the rules say? What do we owe players aged 13 to 17?"
 
-Send the lawyer the live site and `docs/ARCHITECTURE.md`. Do not send anything from `docs/withdrawn`.
+**What to send:** the live site's three draft pages, and the note to the lawyer that sits at the top of each file (look for `FOR THE LAWYER`). The answers marked "you" have to come from you first.
+
+| Page | File | Still missing |
+|---|---|---|
+| Rules, at `/rules` | `src/pages/Rules.jsx` | Who runs the contest (you), which places may enter, how old a winner must be, how winners are told, tax, and the wording on odds or a "skill contest" |
+| Terms, at `/terms` | `src/pages/Terms.jsx` | The legal name and address of whoever runs BlazeTV (you), which state's or country's law applies, the wording on who is to blame if something goes wrong, and the copyright agent from step 7 |
+| Privacy, at `/privacy` | `src/pages/Privacy.jsx` | The hosting and email companies you chose in steps 5 and 6 and where they keep data (you), any logs their servers make, how long reports are kept, and the wording on people's rights where they live |
+
+When the lawyer's words come back, put them in those three files and take the notes out.
+
+Send `docs/ARCHITECTURE.md` too. Do not send anything from `docs/withdrawn`.
 
 **Time:** 2 to 4 weeks. **Cost:** roughly $1,000 to $3,500 for contest rules, and $2,000 to $5,000 for terms and privacy on a site where people upload things. Ask for a fixed price.
 
@@ -89,6 +99,6 @@ Send the lawyer the live site and `docs/ARCHITECTURE.md`. Do not send anything f
 ## 10. Then raise money
 
 - Watch the public numbers page for 90 days. Real numbers are what a backer can trust.
-- Fill the pitch from the live site: `npm run check:pitch -- --fill https://your-site`. It refuses to run if any sentence has lost its proof.
+- Fill the pitch from the live site: `npm run check:pitch -- --fill https://your-site`. It refuses to run if any sentence has lost its proof, or if "the first 10 artists" is out of date because you already have 10.
 - **Kickstarter:** its rules turn down projects with "little to no human thought or human involvement", and you must say on the page how AI was used. Most of this code was written with an AI coding assistant, so write the "Who I am" part yourself: which ideas and decisions were yours, and what you will do with the money. It could still say no. Read [the current rules](https://www.kickstarter.com/rules) before you start; they were only checked through search results here. Kickstarter also doesn't let you offer shares or a cut of the money.
 - **Investors:** taking money for shares has its own legal rules. Ask the lawyer in step 8 before you accept any.

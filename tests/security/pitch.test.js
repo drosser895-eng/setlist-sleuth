@@ -43,6 +43,14 @@ test('the pitch as written passes, given that its tests pass', async () => {
 for (const [name, change, reason] of [
   ['a sentence with no proof', ({ add }) => add('Artists love it.'), /Has no proof/],
   ['a long heading with a claim in it', ({ add }) => add('## Artists everywhere love it and tell their friends'), /Has no proof/],
+  ['a two-word heading that boasts', ({ add }) => add('## Artists agree'), /"Artists agree"\n\s+Has no proof/],
+  ['a boast under a known heading name', ({ add }) => add('### What works today: everything'), /Has no proof/],
+  ['a boast in a list', ({ add }) => add('- Loved by artists'), /"Loved by artists"\n\s+Has no proof/],
+  ['a boast in a numbered list', ({ add }) => add('1. Loved by artists'), /Has no proof/],
+  ['a boast in a list inside a list', ({ add }) => add('* {{total.artists}}\n    + Loved by artists'), /"Loved by artists"\n\s+Has no proof/],
+  ['a boast in bold on its own line', ({ add }) => add('**Loved by artists**'), /Has no proof/],
+  ['a boast in a table', ({ add }) => add('| Loved by artists |'), /Has no proof/],
+  ['a boast in the words behind a picture', ({ add }) => add('![Loved by artists](a.png)'), /Has no proof/],
   ['a heading that boasts', ({ add }) => add('## Thousands of fans'), /Has no proof/],
   ['a test that does not exist', ({ add }) => add('It is fast.', { ...anyTest(), name: 'it is fast' }), /There is no test called "it is fast"/],
   ['a test file that does not exist', ({ add }) => add('It is fast.', { type: 'test', file: 'tests/nope.test.js', name: 'x' }), /does not exist/],
@@ -67,7 +75,7 @@ for (const [name, change, reason] of [
   });
 }
 
-test('--fill puts the live numbers in, and stops once "nobody uses it yet" is untrue', async (t) => {
+test('--fill puts the live numbers in, and stops when "the first 10 artists" is out of date', async (t) => {
   const s = await startTestServer(); t.after(() => s.stop());
   const { code, output, dir } = await check(undefined, ['--fill', s.base]);
   assert.equal(code, 0, output);
@@ -76,14 +84,25 @@ test('--fill puts the live numbers in, and stops once "nobody uses it yet" is un
   assert.doesNotMatch(page, /\{\{/);
   assert.match(page, new RegExp(`Numbers read from ${s.base} at 20`));
 
-  const artist = await s.user(), fan = await s.user();
-  const { id } = await s.db.one("insert into videos (user_id, title, status, rights_confirmed_at, size_bytes, published_at) values ($1, 'x', 'live', now(), 1, now()) returning id", [artist.user.id]);
-  const visitor = await s.db.one('insert into visitors (id, user_id) values (gen_random_uuid(), $1) returning id', [fan.user.id]);
-  await s.db.query('insert into views (visitor_id, video_id) values ($1, $2)', [visitor.id, id]);
-  const later = await startTestServerOn(s); t.after(() => later.close());
-  const now = await check(undefined, ['--fill', later.base]);
-  assert.equal(now.code, 1, now.output);
-  assert.match(now.output, /no longer true, because total\.views is 1/);
+  const fillAfter = async (artists) => {
+    for (let i = 0; i < artists; i++) {
+      const artist = await s.user();
+      await s.db.query("insert into videos (user_id, title, status, rights_confirmed_at, size_bytes, published_at) values ($1, 'x', 'live', now(), 1, now())", [artist.user.id]);
+    }
+    const later = await startTestServerOn(s); t.after(() => later.close());
+    return check(undefined, ['--fill', later.base]);
+  };
+  const nine = await fillAfter(9);
+  assert.equal(nine.code, 0, nine.output);
+  for (const file of ['one-pager.md', 'crowdfund.md']) {
+    const text = fs.readFileSync(path.join(nine.dir, 'filled', file), 'utf8');
+    assert.match(text, /Artists with a video up: 9\n/);
+    assert.doesNotMatch(text, /nobody uses/i);
+  }
+  const ten = await fillAfter(1);
+  assert.equal(ten.code, 1, ten.output);
+  assert.match(ten.output, /out of date, because total\.artists is now 10/);
+  assert.ok(!fs.existsSync(path.join(ten.dir, 'filled')));
 });
 
 /** A second server on the same database: the first one keeps its count for a minute. */

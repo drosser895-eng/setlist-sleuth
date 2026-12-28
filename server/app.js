@@ -13,6 +13,18 @@ import arenaRoutes from './routes/arena.js';
 import mediaRoutes from './routes/media.js';
 import pageRoutes from './routes/pages.js';
 
+/** Behind a proxy that we were not told about, every visitor has the proxy's address, so they all share one limit. */
+function warnAboutProxy() {
+  let warned = false;
+  return (req, _res, next) => {
+    if (!warned && req.headers['x-forwarded-for']) {
+      warned = true;
+      console.warn('TRUST_PROXY is 0, but requests are arriving through a proxy. All visitors look like one, so most views are not counted and sign-in limits are shared. Set TRUST_PROXY to the number of proxies in front of this server (1 for a single nginx, Caddy or host such as Render), then restart.');
+    }
+    next();
+  };
+}
+
 /**
  * Every route module is (ctx) => express.Router, where ctx = { db, config, clock, mailer }.
  * clock.now() returns milliseconds; tests replace it to move time without waiting.
@@ -22,6 +34,7 @@ export function createApp({ db, config, clock = { now: () => Date.now() }, maile
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
+  if (!config.trustProxy) app.use(warnAboutProxy());
   app.use(securityHeaders(ctx));
   app.get('/healthz', async (_req, res) => { await db.query('select 1'); res.json({ ok: true }); });
 

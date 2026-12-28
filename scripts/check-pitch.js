@@ -4,7 +4,7 @@
  *   { type: 'test',   file, name }          a test in this repo that passes
  *   { type: 'number', key }                 a field of GET /api/numbers, shown as {{key}} and never typed by hand
  *   { type: 'plan' }                        a plan or an ask, worded as one
- *     with whileZero: key                   when it also says nobody uses the site yet; --fill stops once that is untrue
+ *     with until: { key, reaches }          when it runs out at a live number, such as "the first 10 artists"; --fill stops then
  *   { type: 'source', url, checked, says }  an outside fact, with what the source says
  *
  *   node scripts/check-pitch.js                   runs the named tests, then checks
@@ -35,12 +35,15 @@ const KEYS = [
 // Any other figure in a plan is an invented forecast.
 const CHOSEN = ['$1.5 million', '$50,000', '$250,000', '$25', '$100', '$1,000', '10', '90'];
 const PLAN = /\b(we|I) (plan|hope|want|aim|ask|are asking|are raising|are looking for|would like)\b/i;
+// Headings that only name a section. Every other heading says something, however short, and needs proof like any sentence.
+const LABELS = ['BlazeTV', 'The problem', 'What works today', 'Where we are', 'How it makes money', 'The ask', 'What could go wrong',
+  'How it was built', 'What we are asking for', 'The numbers so far', 'What the money is for', 'Rewards', 'How AI was used'];
 const CROWD = /\b(hundreds|thousands|millions|dozens|countless)\b|\b(hundred|thousand|million|billion)\b/i;
 
 const problems = [];
 const problem = (where, text, why) => problems.push(`${where}\n    "${text}"\n    ${why}`);
 
-/** The words a reader sees, one sentence at a time. Short headings with no figures in them are labels, not claims. */
+/** The words a reader sees, one sentence at a time, headings and list items included. */
 function sentences(markdown) {
   const blocks = [];
   let open = null;
@@ -48,7 +51,7 @@ function sentences(markdown) {
     const heading = line.match(/^#{1,6}\s+(.*)/);
     if (heading) {
       open = null;
-      if (heading[1].split(/\s+/).length > 5 || /\d|[$%]/.test(heading[1]) || CROWD.test(heading[1])) blocks.push(heading[1]);
+      if (!LABELS.includes(heading[1].trim())) blocks.push(heading[1]);
     } else if (!line.trim()) {
       open = null;
     } else {
@@ -157,14 +160,15 @@ if (opt.fill) {
   const res = await fetch(`${site}/api/numbers`);
   if (!res.ok) throw new Error(`${site}/api/numbers answered ${res.status}`);
   const live = await res.json();
-  const value = (key) => {
+  const number = (key) => {
     const v = key.split('.').reduce((o, k) => o?.[k], live);
     if (!Number.isFinite(v)) throw new Error(`${site}/api/numbers has no number called ${key}`);
-    return key === 'week.returnRate' ? `${Math.round(v * 100)}%` : v.toLocaleString('en-US');
+    return v;
   };
+  const value = (key) => (key === 'week.returnRate' ? `${Math.round(number(key) * 100)}%` : number(key).toLocaleString('en-US'));
   for (const [s, c] of Object.entries(claims)) {
-    if (c.whileZero && value(c.whileZero) !== '0') {
-      console.error(`\nThis is no longer true, because ${c.whileZero} is ${value(c.whileZero)}. Rewrite it:\n    "${s}"`);
+    if (c.until && number(c.until.key) >= c.until.reaches) {
+      console.error(`\nThis is out of date, because ${c.until.key} is now ${value(c.until.key)}. Rewrite it:\n    "${s}"`);
       process.exit(1);
     }
   }

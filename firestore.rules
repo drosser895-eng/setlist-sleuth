@@ -21,9 +21,16 @@ service cloud.firestore {
         return !('payment_links' in d) || (
           d.payment_links is map
           && d.payment_links.keys().hasOnly(['paypal', 'kofi', 'patreon', 'cashapp', 'venmo'])
-          && webLink(d.payment_links, 'paypal') && webLink(d.payment_links, 'kofi')
-          && webLink(d.payment_links, 'patreon') && webLink(d.payment_links, 'cashapp')
-          && webLink(d.payment_links, 'venmo'));
+          && tipLink(d.payment_links, 'paypal', '(paypal[.]me|paypal[.]com/paypalme)/[A-Za-z0-9]{1,20}')
+          && tipLink(d.payment_links, 'kofi', 'ko-fi[.]com/[A-Za-z0-9_]{1,50}')
+          && tipLink(d.payment_links, 'patreon', 'patreon[.]com/[A-Za-z0-9_-]{1,64}')
+          && tipLink(d.payment_links, 'cashapp', 'cash[.]app/[$][A-Za-z0-9_-]{1,20}')
+          && tipLink(d.payment_links, 'venmo', 'venmo[.]com/(u/)?[A-Za-z0-9_-]{1,30}'));
+      }
+      // A person's page on the provider's own site and nothing after it. matches() compares the whole text, so
+      // paypal.me.other.site and paypal.me@other.site do not fit. Same addresses as server/lib/tiplinks.js.
+      function tipLink(links, key, page) {
+        return !(key in links) || (links[key] is string && links[key].matches('https://(www[.])?' + page + '/?'));
       }
       function goodProfile(d) {
         return text(d, 'displayName', 80) && text(d, 'bio', 1000) && webLink(d, 'photoURL') && goodLinks(d)
