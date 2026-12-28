@@ -49,7 +49,7 @@ export default function Queue() {
         {rounds.map((r) => (
           <Item key={r.id} onDone={reload} path={`/admin/rounds/${r.id}`} yes={['clear', 'Looks fine, count it']} no={['refuse', "Don't count it"]} ask="Why? Only admins see this.">
             <h3>{number(r.score)} by @{r.handle}</h3>
-            <p>{r.video.title}{r.contest && <> · <Link to={`/arena/c/${r.contest.id}`}>{r.contest.title}</Link></>} · {percent(r.accuracy)} · {ago(r.createdAt)}</p>
+            <p>{r.video ? r.video.title : 'A song that was taken down'}{r.contest && <> · <Link to={`/arena/c/${r.contest.id}`}>{r.contest.title}</Link></>} · {percent(r.accuracy)} · {ago(r.createdAt)}</p>
             <p>{r.reviewReason}</p>
           </Item>
         ))}

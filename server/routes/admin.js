@@ -5,7 +5,7 @@ import { requireAdmin } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { DEFAULT_CONTEST_RULES } from '../lib/contestrules.js';
 import { PUBLIC_VIDEO_SQL, toMyVideo, videoSelect } from '../lib/shapes.js';
-import { closeContest, contestState } from '../arena/contests.js';
+import { CALLED_OFF_BY_US, allContests, closeContest, contestState, refreshResults, roundsWaiting, songGone } from '../arena/contests.js';
 import { createResetLink } from './auth.js';
 
 const DAY = 86_400_000;
@@ -43,7 +43,7 @@ export default function routes(ctx) {
       db.many(`select r.*, t.handle as target_handle, t.display_name as target_name from reports r
         left join users t on r.target='artist' and t.id=r.target_id where r.status='open' order by r.created_at limit 100`),
       db.many(`select r.id,r.score,r.accuracy,r.review_reason,r.created_at,r.video_id,v.title as video_title,u.handle,u.display_name,c.id as contest_id,c.title as contest_title
-        from rounds r join videos v on v.id=r.video_id left join users u on u.id=r.user_id left join contests c on c.id=r.contest_id
+        from rounds r left join videos v on v.id=r.video_id left join users u on u.id=r.user_id left join contests c on c.id=r.contest_id
         where r.review='flagged' order by r.created_at limit 100`),
       db.one(`select (select count(*) from videos v join users a on a.id=v.user_id where v.status='review' and a.banned_at is null) as videos,
         (select count(*) from reports where status='open') as reports, (select count(*) from rounds where review='flagged') as rounds`),
@@ -56,7 +56,7 @@ export default function routes(ctx) {
         video: reported.get(r.target_id) ?? null, artist: r.target_handle ? { handle: r.target_handle, displayName: r.target_name } : null,
       })),
       rounds: rounds.map((r) => ({
-        id: r.id, video: { id: r.video_id, title: r.video_title }, handle: r.handle, displayName: r.display_name, score: r.score, accuracy: r.accuracy,
+        id: r.id, video: r.video_id ? { id: r.video_id, title: r.video_title } : null, handle: r.handle, displayName: r.display_name, score: r.score, accuracy: r.accuracy,
         reviewReason: r.review_reason, contest: r.contest_id ? { id: r.contest_id, title: r.contest_title } : null, createdAt: r.created_at,
       })),
       counts,
@@ -71,7 +71,9 @@ export default function routes(ctx) {
     const why = to === 'live' ? null : reason || standard;
     await tx.query(`update videos set status=$2, status_reason=$3, published_at=case when $2='live' then coalesce(published_at,$4) else published_at end where id=$1`,
       [id, to, why, now()]);
-    if (action === 'approve') await tx.query('update users set trusted=true where id=$1', [video.user_id]);
+    // After a video we took down or turned away, a person looks at the next one first.
+    if (action !== 'restore') await tx.query('update users set trusted=$2 where id=$1', [video.user_id, action === 'approve']);
+    if (action === 'remove') await songGone(tx, [id], { now: now(), note: CALLED_OFF_BY_US, adminId });
     await audit(tx, adminId, `video.${action}`, `video:${id}`, { from: video.status, reason: why });
   }
 
@@ -113,6 +115,7 @@ export default function routes(ctx) {
         if (!from.includes(round.review)) throw conflict(no);
         await tx.query('update rounds set review=$2 where id=$1', [id, to]);
         await audit(tx, req.user.id, `round.${action}`, `round:${id}`, { from: round.review, score: round.score, reason });
+        await refreshResults(tx, { roundId: id }, req.user.id);
       });
       res.json({ id, review: to });
     });
@@ -128,11 +131,12 @@ export default function routes(ctx) {
   });
 
   const userActions = {
-    async ban(tx, user) {
+    async ban(tx, user, adminId) {
       if (user.role === 'admin') throw conflict("Admins can't be banned. Take away their admin role in the database first.");
       await tx.query('update users set banned_at=coalesce(banned_at,$2) where id=$1', [user.id, now()]);
       await tx.query('delete from sessions where user_id=$1', [user.id]);
       await tx.query('delete from password_resets where user_id=$1', [user.id]);
+      await songGone(tx, (await tx.many(`select id from videos where user_id=$1 and status='live'`, [user.id])).map((v) => v.id), { now: now(), note: CALLED_OFF_BY_US, adminId });
     },
     unban: (tx, user) => tx.query('update users set banned_at=null where id=$1', [user.id]),
     async 'mark-test'(tx, user) {
@@ -154,7 +158,10 @@ export default function routes(ctx) {
   });
   for (const [action, change] of Object.entries(userActions)) {
     router.post(`/admin/users/:handle/${action}`, async (req, res) => {
-      const { id } = await onUser(req, action, async (tx, user) => { await change(tx, user); });
+      const { id } = await onUser(req, action, async (tx, user) => {
+        await change(tx, user, req.user.id);
+        await refreshResults(tx, { userId: user.id }, req.user.id);
+      });
       res.json({ user: toAdminUser(await db.one(`${ADMIN_USER_SQL} where u.id=$1`, [id])) });
     });
   }
@@ -191,7 +198,7 @@ export default function routes(ctx) {
     if (endsAt - startsAt > 90 * DAY) throw badRequest('A contest can last 90 days at most.', 'endsAt');
   }
   async function checkVideo(tx, videoId) {
-    if (!await tx.one(`select 1 from videos v join users a on a.id=v.user_id where v.id=$1 and ${PUBLIC_VIDEO_SQL} and v.allow_arena and v.arena_ready`, [videoId])) {
+    if (!await tx.one(`select 1 from videos v join users a on a.id=v.user_id where v.id=$1 and ${PUBLIC_VIDEO_SQL} and v.allow_arena and v.arena_ready for share of v`, [videoId])) {
       throw badRequest('That video is not ready for the Arena. Pick a live one whose artist allows Arena play.', 'videoId');
     }
   }
@@ -200,9 +207,11 @@ export default function routes(ctx) {
     const video = await db.one(`${videoSelect()} where v.id=$1`, [c.video_id]);
     res.status(status).json({ contest: {
       id: c.id, title: c.title, sponsor: c.sponsor, prize: config.prizesApproved ? c.prize : null, rules: c.rules, startsAt: c.starts_at, endsAt: c.ends_at,
-      state: contestState(c, now()), closedAt: c.closed_at, video: toMyVideo(video),
+      state: contestState(c, now()), closedAt: c.closed_at, video: video && toMyVideo(video), note: c.note,
     } });
   };
+
+  router.get('/admin/contests', async (_req, res) => res.json({ contests: await allContests(ctx, now()) }));
 
   router.post('/admin/contests', async (req, res) => {
     const c = { sponsor: null, prize: null, rules: DEFAULT_CONTEST_RULES, startsAt: now(), ...readFields({ title: '', videoId: '', endsAt: '', ...bodyOf(req) }) };
@@ -248,7 +257,7 @@ export default function routes(ctx) {
     await db.tx(async (tx) => {
       const c = await openContest(tx, id);
       if (c.starts_at > now()) throw conflict("That contest hasn't started. Cancel it instead.");
-      const { n } = await tx.one(`select count(*) as n from rounds where contest_id=$1 and review='flagged'`, [id]);
+      const n = await roundsWaiting(tx, id);
       if (n) throw conflict(`Check the ${n === 1 ? 'round' : `${n} rounds`} waiting in the queue first, so the winners are right.`);
       await closeContest(tx, id, now());
       await audit(tx, req.user.id, 'contest.close', `contest:${id}`, { endsAt: c.ends_at });

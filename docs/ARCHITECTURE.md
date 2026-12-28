@@ -32,8 +32,8 @@ Video   { id, title, description, genre, artist:{handle,displayName}, durationMs
           posterUrl, streamUrl, views, publishedAt, arena: bool }
 MyVideo = Video + { status, statusReason, receivedBytes, sizeBytes, allowArena, createdAt }
 Contest { id, title, sponsor, prize (null while prizes are off), rules, startsAt, endsAt, state:'upcoming'|'open'|'closed'|'cancelled',
-          video:Video, players, winners:[Row] (closed only) }
-Row     { rank, handle, displayName, score, accuracy, maxCombo, at }
+          video:Video|null (null once the song was taken down), players, winners:[Row] and final:bool (closed only), note (cancelled only: why) }
+Row     { rank, handle (null for someone who deleted their account), displayName, score, accuracy, maxCombo, at }
 ```
 `streamUrl` = `/media/videos/:id/master.m3u8`, `posterUrl` = `/media/videos/:id/poster.jpg`, Arena clip = `/media/videos/:id/arena.m4a`.
 Genres: hip-hop, r-and-b, pop, electronic, rock, latin, afrobeats, reggae, country, gospel, jazz, other.
@@ -60,7 +60,7 @@ Videos (`routes/videos.js`, `routes/media.js`)
 - `GET /videos/:id` → `{video, artist:Artist, more:[Video], viewToken}`; live only, except for its owner and admins
 - `POST /videos/:id/view {viewToken}` → 204. Counts only if at least 8 real seconds passed since the token was made; once per visitor, video and day.
 - `POST /videos {title,description,genre,rightsConfirmed:true,allowArena,sizeBytes,filename}` → 201 `{video:MyVideo, chunkSize}`
-- `PUT /videos/:id/file?offset=N` raw bytes → `{receivedBytes}`; 409 with `receivedBytes` when the offset is wrong, so a dropped upload can resume
+- `PUT /videos/:id/file?offset=N` raw bytes → `{receivedBytes}`; 409 with `receivedBytes` when the offset is wrong, so a dropped upload can resume; 429 when another piece of the same video (or three of the person's) is still arriving; 507 when the server is short of disk space
 - `POST /videos/:id/complete` → 202 `{video}` and queues the conversion
 - `GET /me/videos` → `{videos:[MyVideo]}`; `PATCH /videos/:id {title?,description?,genre?,allowArena?}`; `DELETE /videos/:id` → 204
 - Status: uploading → processing → (`review` for an artist's first upload, else `live`). The owner can play it from `playable_at`. Failures say why in plain words.
@@ -77,6 +77,8 @@ Arena (`routes/arena.js`)
 - `POST /arena/rounds/:id/beat {seq, upTo, inputs:[[tMs,lane]]}` about every 1.5 s → `{notes:[...new], revealedMs}`
 - `POST /arena/rounds/:id/finish {upTo, inputs}` → `{result:{score,accuracy,maxCombo,perfect,great,good,missed,stray}, ranked:bool, rank, best, underReview:bool, newLooks:[...]}`
 
+How a contest ends: a minute after `endsAt` the server closes it, saves the final board in `contests.results` and sets `final`. If a round still waits for a check, it stays open to change until an admin has decided. An admin's later decision about a round or a person updates the saved board. While a contest is upcoming or open, the artist can't delete its song or switch off its Arena play. If the artist deletes their account or is banned, or an admin removes the video, the contest is called off. A contest that is over keeps its page, winners and board after its song is gone, and other people keep their rounds and looks (`rounds.video_id` becomes null).
+
 Why a score can't be faked: lanes are dealt from a secret seed for each round, so an old round's taps don't fit. The server shows notes only a few seconds ahead of its own clock and takes taps only for the moment that is really passing, so nobody can send a finished round at once. A tap is final when sent. The server counts the score itself; a score sent by the browser is ignored.
 
 One tap answers one note. A tap in the wrong lane uses up the note it was nearest to, so pressing all three lanes on every beat earns next to nothing. A finger that lands twice in the same lane after a hit costs nothing.
@@ -88,14 +90,14 @@ Timing no human has (`server/arena/machine.js`): each check compares a round wit
 What is left: a program that plays in real time with human-like mistakes can't be ruled out by any game. Neither can one with 5 ms of random wobble or more, which looks like a very good player. That is why a person checks the top of a contest before a prize is given.
 
 Public numbers (`routes/numbers.js`)
-- `GET /numbers` → `{updatedAt, startedAt, week:{viewers,players,returningPlayers,returnRate,tipClicks}, total:{artists,videos,views,players,rounds,tipClicks,shares}, days:[{day,viewers,players,tipClicks}] (last 90), definitions:{...}}`
+- `GET /numbers` → `{updatedAt, startedAt, week:{viewers,players,signedInPlayers,guestPlayers,returningPlayers,returnRate,tipClicks}, total:{artists,videos,views,players,signedInPlayers,guestPlayers,rounds,tipClicks,shares}, days:[{day,viewers,players,tipClicks}] (last 90), definitions:{...}}`. Only rounds with points count. From one address, at most 20 new guest players and 200 guest rounds a day are counted (`rounds.uncounted` marks the rest; addresses are never stored).
 
 Admin (`routes/admin.js`), everyone else gets 404
 - `GET /admin/queue` → `{videos:[MyVideo], reports:[...], rounds:[...], counts}`
-- `POST /admin/videos/:id/{approve|reject|remove|restore} {reason?}`; approving the first one makes the artist trusted
+- `POST /admin/videos/:id/{approve|reject|remove|restore} {reason?}`; approving makes the artist trusted, rejecting or removing takes that away, so their next upload is checked first
 - `POST /admin/reports/:id/{action|dismiss} {reason?}`; `action` also removes the video
 - `POST /admin/rounds/:id/{clear|refuse}`
 - `POST /admin/users/:handle/{ban|unban|mark-test|unmark-test|reset-link}`; `GET /admin/users?q`
-- `POST /admin/contests`, `PATCH /admin/contests/:id`, `POST /admin/contests/:id/{close|cancel}`; `GET /admin/audit`
+- `GET /admin/contests` → `{contests:[Contest + roundsWaiting]}`; `POST /admin/contests`, `PATCH /admin/contests/:id`, `POST /admin/contests/:id/{close|cancel}`; `GET /admin/audit`
 
 Pages (`routes/pages.js`): `/v/:id`, `/a/:handle`, `/arena/c/:id` get a title, description and picture for link previews; everything else gets the web app.

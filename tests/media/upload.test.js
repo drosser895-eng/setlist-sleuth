@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -38,7 +38,8 @@ test('two tabs sending the same pieces at once can never mix their bytes', async
   const id = await create(c, 6_000_000);
   for (const offset of [0, 3_000_000]) {
     const answers = await Promise.all([a, b, a, b].map((x) => c.put(`/api/videos/${id}/file?offset=${offset}`, x)));
-    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409, 409, 409]);
+    const statuses = answers.map((r) => r.status).sort();
+    assert.equal(statuses[0], 200); assert.ok(statuses.slice(1).every((x) => x === 409 || x === 429), String(statuses));
   }
   const got = await fs.readFile(source(id));
   assert.equal(got.length, 6_000_000);
@@ -111,6 +112,59 @@ test('unfinished uploads and disk space per person are capped, even when asked a
   assert.equal((await full.post('/api/videos', details(400))).status, 201);
 });
 
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** Starts sending a piece and stops one byte short, like a line that went dead. */
+function hold(c, id, bytes = 1_000_000) {
+  const cookie = [...c.cookies].map((x) => x.join('=')).join('; ');
+  const req = http.request(`${s.base}/api/videos/${id}/file?offset=0`, { method: 'PUT', headers: { cookie, 'content-type': 'application/octet-stream', 'content-length': bytes } });
+  req.status = null;
+  req.on('response', (r) => { r.resume(); req.status = r.statusCode; }); req.on('error', () => { req.status ??= 'cut off'; });
+  req.write(randomBytes(bytes - 1));
+  return req;
+}
+const parts = async (id) => (await fs.readdir(path.dirname(source(id))).catch(() => [])).filter((f) => f.startsWith('part-')).length;
+
+test('one piece at a time per video and three per person, but a dead line never blocks the next try', async (t) => {
+  const c = await s.user(), id = await create(c, 20_000_000), held = Array.from({ length: 12 }, () => hold(c, id));
+  t.after(() => held.forEach((h) => h.destroy()));
+  await wait(500);
+  assert.equal(await parts(id), 1, 'twelve at once keep one piece on disk, not twelve');
+  assert.deepEqual(held.map((h) => h.status).sort(), [...Array(11).fill(429), null]);
+  const busy = await c.put(`/api/videos/${id}/file?offset=0`, randomBytes(1000));
+  assert.equal(busy.status, 429); assert.match(busy.body.error.message, /wait/i);
+  await wait(5200);
+  const bytes = randomBytes(1000);
+  assert.equal((await c.put(`/api/videos/${id}/file?offset=0`, bytes)).body.receivedBytes, 1000, 'the silent one gives way');
+  await wait(100);
+  assert.ok((await fs.readFile(source(id))).equals(bytes)); assert.equal(await parts(id), 0);
+
+  const [two, three] = [await create(c, 5_000_000), await create(c, 5_000_000)];
+  await s.db.query('update videos set received_bytes = 0 where id = $1', [id]);
+  held.push(hold(c, id), hold(c, two), hold(c, three)); await wait(300);
+  assert.equal((await c.delete(`/api/videos/${three}`)).status, 204);
+  const four = await create(c, 1000);
+  assert.equal((await c.put(`/api/videos/${four}/file?offset=0`, randomBytes(1000))).status, 429, 'deleting and starting again does not get round it');
+  held.at(-1).destroy(); await wait(200);
+  assert.equal((await c.put(`/api/videos/${four}/file?offset=0`, randomBytes(1000))).status, 200);
+});
+
+test('room promised to uploads on their way counts as taken, and a filling disk stops pieces too', async (t) => {
+  const GB = 1024 ** 3; let free = 5 * GB;
+  mock.method(fs, 'statfs', async () => ({ bavail: free, bsize: 1 })); t.after(() => mock.restoreAll());
+  await s.db.query('delete from videos');
+  const people = [await s.user(), await s.user()];
+  const tries = await Promise.all(people.flatMap((c) => [1, 2, 3].map(() => c.post('/api/videos', details(500 * 1024 * 1024)))));
+  assert.equal(tries.filter((r) => r.status === 201).length, 4, 'with 4 GB to use, each needs room for itself and its converted copy');
+  const no = tries.filter((r) => r.status === 507);
+  assert.equal(no.length, 2); assert.match(no[0].body.error.message, /out of room.*Try again/);
+  const { id } = tries.find((r) => r.status === 201).body.video, { user_id: owner } = await s.db.one('select user_id from videos where id = $1', [id]);
+  const c = people.find((p) => p.user.id === owner);
+  free = GB;
+  const r = await c.put(`/api/videos/${id}/file?offset=0`, randomBytes(1000));
+  assert.equal(r.status, 507); assert.match(r.body.error.message, /carry on/); assert.equal(await parts(id), 0);
+  free = 5 * GB; assert.equal((await c.put(`/api/videos/${id}/file?offset=0`, randomBytes(1000))).status, 200);
+});
+
 test('uploads nobody came back to are cleaned up, and folders without a video too', async () => {
   const c = await s.user(), old = await create(c, 10), fresh = await create(c, 10);
   for (const id of [old, fresh]) await c.put(`/api/videos/${id}/file?offset=0`, randomBytes(5));
@@ -134,8 +188,10 @@ test('delete removes the files; a video in an open contest has to wait', async (
   const played = await liveVideo(s, c);
   const contest = await s.db.one(`insert into contests (title, video_id, rules, starts_at, ends_at) values ('Cup', $1, 'r', now(), now() + interval '1 day') returning id`, [played]);
   assert.equal((await c.delete(`/api/videos/${played}`)).status, 409);
-  await s.db.query(`update contests set status = 'closed' where id = $1`, [contest.id]);
-  assert.equal((await c.delete(`/api/videos/${played}`)).status, 204);
+  await s.db.query(`update contests set starts_at = now() - interval '2 days', ends_at = now() - interval '1 hour' where id = $1`, [contest.id]);
+  assert.equal((await c.delete(`/api/videos/${played}`)).status, 204, 'over, even if nobody has closed it yet');
+  assert.equal(await s.db.one('select 1 from videos where id = $1', [played]), null, 'really gone');
+  assert.equal((await s.db.one('select title from contests where id = $1', [contest.id])).title, 'Cup', 'but the contest and its results stay');
   assert.equal((await c.get(`/api/videos/${played}`)).status, 404);
   assert.deepEqual((await c.get('/api/me/videos')).body.videos, []);
 });

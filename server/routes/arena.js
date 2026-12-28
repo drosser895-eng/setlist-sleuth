@@ -1,10 +1,10 @@
 import express from 'express';
 import { readCookies, visitorId } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { rateLimit } from '../lib/ratelimit.js';
+import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
 import { PUBLIC_VIDEO_SQL, toVideo, videoSelect } from '../lib/shapes.js';
 import { isUuid, uuidParam } from '../lib/validate.js';
-import { contestBoard, getContest, listContests, placeInContest, placeOnVideo, videoBoard } from '../arena/contests.js';
+import { contestPage, listContests, placeOnVideo, videoBoard } from '../arena/contests.js';
 import { beatRound, createRound, finishRound, startRound, triesLeft } from '../arena/rounds.js';
 
 const NO_CONTEST = "We couldn't find that contest. It may be over.";
@@ -26,14 +26,9 @@ export default function routes(ctx) {
   });
 
   router.get('/arena/contests/:id', async (req, res) => {
-    const id = uuidParam(req.params.id, NO_CONTEST), contest = await getContest(ctx, id, now());
-    if (!contest) throw notFound(NO_CONTEST);
-    const [board, me, left] = await Promise.all([
-      contestBoard(db, id, viewer(req)),
-      req.user ? placeInContest(db, id, req.user.id) : null,
-      req.user ? triesLeft(db, id, req.user.id, now()) : null,
-    ]);
-    res.json({ contest, board, me, triesLeft: left });
+    const id = uuidParam(req.params.id, NO_CONTEST), page = await contestPage(ctx, id, req.user, now());
+    if (!page) throw notFound(NO_CONTEST);
+    res.json({ ...page, triesLeft: req.user ? await triesLeft(db, id, req.user.id, now()) : null });
   });
 
   router.get('/arena/videos/:id/board', async (req, res) => {
@@ -51,9 +46,21 @@ export default function routes(ctx) {
     const visitor = await visitorId(ctx, req, res);
     res.status(201).json(await createRound(ctx, { user: req.user, visitor, videoId: videoId.toLowerCase(), contestId: contestId?.toLowerCase() ?? null }));
   });
+
+  /**
+   * Anyone can throw away the cookie and look like a new player, so guests are capped by address in the public numbers,
+   * like views are. The round itself is played and scored as always.
+   */
+  const DAY = 24 * 3600_000;
+  const newGuests = createLimiter(ctx, { max: 20, windowMs: DAY }), guestRounds = createLimiter(ctx, { max: 200, windowMs: DAY });
+  const countGuest = (req) => (isNew) => {
+    const address = addressKey(req);
+    return !(isNew && newGuests.take(address)) && !guestRounds.take(address);
+  };
+
   for (const [step, run] of Object.entries({ start: startRound, beat: beatRound, finish: finishRound })) {
     router.post(`/arena/rounds/:id/${step}`, async (req, res) => {
-      res.json(await run(ctx, uuidParam(req.params.id, NO_ROUND), player(req), req.body ?? {}));
+      res.json(await run(ctx, uuidParam(req.params.id, NO_ROUND), player(req), req.body ?? {}, countGuest(req)));
     });
   }
   return router;

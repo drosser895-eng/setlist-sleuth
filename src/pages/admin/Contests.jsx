@@ -17,13 +17,13 @@ const FIELDS = ['title', 'videoId', 'startsAt', 'endsAt', 'sponsor', 'prize', 'r
 
 export default function Contests() {
   usePageTitle('Contests');
-  const arena = useApi('/arena');
+  const list = useApi('/admin/contests'), arena = useApi('/arena');
   const [open, setOpen] = useState(null);
   const [ending, setEnding] = useState(null);
-  const saved = (message) => { setOpen(null); setEnding(null); toast(message); arena.reload(); };
-  if (arena.error) return <ErrorState error={arena.error} onRetry={arena.reload} what="the contests" />;
-  if (!arena.data) return <PageBones />;
-  const { contests, playable } = arena.data;
+  const saved = (message) => { setOpen(null); setEnding(null); toast(message); list.reload(); };
+  if (list.error || arena.error) return <ErrorState error={list.error || arena.error} onRetry={() => { list.reload(); arena.reload(); }} what="the contests" />;
+  if (!list.data || !arena.data) return <PageBones />;
+  const { contests } = list.data, { playable } = arena.data;
   return (
     <>
       <div className="head"><h1 className="title">Contests</h1><button type="button" className="btn" onClick={() => setOpen({})}>New contest</button></div>
@@ -32,7 +32,11 @@ export default function Contests() {
         {contests.map((c) => (
           <li key={c.id}>
             <h2><Link to={`/arena/c/${c.id}`}>{c.title}</Link></h2>
-            <p>{c.video.title} · {dateTime(c.startsAt)} to {dateTime(c.endsAt)} · {c.state} · {count(c.players, 'player')}</p>
+            <p>{c.video ? c.video.title : 'The song was taken down'} · {dateTime(c.startsAt)} to {dateTime(c.endsAt)} · {c.state} · {count(c.players, 'player')}</p>
+            {c.note && <p>{c.note}</p>}
+            {c.state === 'closed' && !c.final && (c.roundsWaiting > 0
+              ? <p>{count(c.roundsWaiting, 'round')} to check in <Link to="/admin">the list</Link> before this one can close.</p>
+              : <div className="row"><p>Time is up. It closes by itself in a minute or two.</p><button type="button" className="btn btn-small btn-soft" onClick={() => setEnding({ contest: c, action: 'close' })}>Close it now</button></div>)}
             {(c.state === 'open' || c.state === 'upcoming') && (
               <div className="row">
                 <button type="button" className="btn btn-small" onClick={() => setOpen(c)}>Edit</button>

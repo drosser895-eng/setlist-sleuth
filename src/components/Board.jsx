@@ -5,9 +5,9 @@ export default function Board({ rows, me, empty = 'Nobody is on the board yet. F
   if (!rows.length) return <p className="board-empty">{empty}</p>;
   const mine = (r) => me && r.handle === me.handle;
   const line = (r) => (
-    <tr key={r.handle} data-me={mine(r) || undefined}>
+    <tr key={r.handle ?? `left ${r.rank}`} data-me={mine(r) || undefined}>
       <td className="board-rank">{r.rank}</td>
-      <td><b>{r.displayName}</b>{mine(r) && <span className="tag">You</span>}<span className="small quiet">@{r.handle}</span></td>
+      <td><b>{r.displayName}</b>{mine(r) && <span className="tag">You</span>}{r.handle && <span className="small quiet">@{r.handle}</span>}</td>
       <td className="board-num">{number(r.score)}<span className="small quiet">{percent(r.accuracy)}</span></td>
     </tr>
   );

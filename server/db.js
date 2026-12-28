@@ -16,16 +16,20 @@ export function createDb(databaseUrl, { max = 20 } = {}) {
     /** Run fn inside one transaction; any throw rolls it all back. */
     async tx(fn) {
       const client = await pool.connect();
+      let broken;                                        // the pool only listens to connections nobody is using
+      const onError = (err) => { broken = err; console.error('database connection dropped:', err.message); };
+      client.on('error', onError);
       try {
         await client.query('begin');
         const out = await fn(wrap(client));
         await client.query('commit');
         return out;
       } catch (err) {
-        await client.query('rollback').catch(() => {});
+        await client.query('rollback').catch((e) => { broken ??= e; });
         throw err;
       } finally {
-        client.release();
+        client.off('error', onError);
+        client.release(broken);                          // a broken connection is thrown away, not reused
       }
     },
     close: () => pool.end(),

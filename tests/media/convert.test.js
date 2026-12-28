@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { execFile } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { startTestServer } from '../helpers.js';
 import { rebuildChart, runJobs, startWorker } from '../../server/media/worker.js';
 import { CHUNK, FAST, H264, clips, ffmpeg, ffprobe, picture, tone, upload, uploadAndConvert } from './fixtures.js';
@@ -191,19 +193,78 @@ test('length is checked against the real packets, not just the header', async (t
   assert.equal(quick.status, 'failed'); assert.match(quick.statusReason, /too many frames/);
 });
 
-test('our own trouble is retried with a wait, and only then given up on', async (t) => {
-  const c = await s.user(), clip = await clips(t);
-  const id = await upload(c, await fs.readFile(await clip.make('a.mp4', ...picture('320x180', 30, 1), ...H264)));
-  // ffmpeg can't be started at all: our trouble, not the artist's
-  const PATH = process.env.PATH; process.env.PATH = '/nowhere'; t.after(() => { process.env.PATH = PATH; });
-  const job = () => s.db.one(`select state, attempts, run_after > now() + interval '20 seconds' as waits from jobs where payload->>'videoId' = $1`, [id]);
-  await runJobs(s); assert.deepEqual(await job(), { state: 'queued', attempts: 1, waits: true });
-  assert.equal((await c.get(`/api/videos/${id}`)).body.video.status, 'processing');
-  await s.db.query('update jobs set run_after = now()'); await runJobs(s);
-  await s.db.query('update jobs set run_after = now()'); await runJobs(s);
-  assert.equal((await job()).state, 'failed');
-  const v = (await c.get(`/api/videos/${id}`)).body.video;
-  assert.equal(v.status, 'failed'); assert.match(v.statusReason, /on our side.*upload it again/);
+/** Swaps ffmpeg for a script (ffprobe stays real) until the returned function is called. */
+async function brokenFfmpeg(clip, script) {
+  const dir = await fs.mkdtemp(clip.file('bin-')), PATH = process.env.PATH;
+  await fs.writeFile(path.join(dir, 'ffmpeg'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  process.env.PATH = `${dir}:${PATH}`;
+  return () => { process.env.PATH = PATH; };
+}
+const jobOf = (id, kind) => s.db.one(`select state, attempts, run_after > now() + interval '4 minutes' as waits from jobs where payload->>'videoId' = $1 and kind = $2`, [id, kind]);
+const WAITING = { state: 'queued', attempts: 0, waits: true };
+const tryNow = async () => { await s.db.query(`update jobs set run_after = now() where state = 'queued'`); await runJobs(s); };
+const see = async (c, id) => (await c.get(`/api/videos/${id}`)).body.video;
+/** A video that already plays at its first quality, with "finish" still to come. */
+async function halfway(c, bytes) {
+  await s.db.query(`create function hold() returns trigger language plpgsql as $$ begin if new.kind = 'finish' then new.run_after = now() + interval '1 hour'; end if; return new; end $$;
+    create trigger hold before insert on jobs for each row execute function hold()`);
+  try { const id = await upload(c, bytes); await runJobs(s); return id; } finally { await s.db.query('drop trigger hold on jobs; drop function hold()'); }
+}
+
+test('trouble on our side waits as long as it takes, uses up no tries and deletes nothing', async (t) => {
+  const c = await s.user(), clip = await clips(t), bytes = await fs.readFile(await clip.make('a.mp4', ...picture('640x480', 30, 2), ...tone(2), ...H264));
+  for (const [why, script] of [['full disk', 'echo "av_interleaved_write_frame(): No space left on device" >&2; exit 228'], ['killed for memory', 'kill -KILL $$'], ['cannot start', 'exit 127']]) {
+    const playing = await halfway(c, bytes), waiting = await upload(c, bytes);
+    const master = (await c.get(`/media/videos/${playing}/master.m3u8`)).body, mend = await brokenFfmpeg(clip, script);
+    try {
+      for (let i = 0; i < 5; i++) await tryNow();
+      assert.deepEqual(await jobOf(waiting, 'prepare'), WAITING, why);
+      assert.deepEqual(await jobOf(playing, 'finish'), WAITING, why);
+      assert.equal((await see(c, waiting)).status, 'processing');
+      assert.equal((await c.get(`/media/videos/${playing}/master.m3u8`)).body, master, 'still plays');
+      for (const id of [waiting, playing]) assert.equal((await fs.stat(path.join(folder(id), 'source'))).size, bytes.length, 'the original is still there');
+    } finally { mend(); }
+    await tryNow();
+    for (const id of [waiting, playing]) {
+      const v = await see(c, id);
+      assert.equal(v.status, 'review', why); assert.deepEqual(v.qualities, [360, 480], 'nobody is stuck at 360'); await checkStream(c, v);
+    }
+  }
+});
+
+test('a really full disk is waited out', async (t) => {
+  const c = await s.user(), clip = await clips(t), id = await halfway(c, await fs.readFile(await clip.make('a.mp4', ...picture('1280x720', 30, 6), ...tone(6), ...H264)));
+  const dir = folder(id), aside = clip.file('aside'), root = (...args) => promisify(execFile)(args[0], args.slice(1));
+  await fs.cp(dir, aside, { recursive: true });
+  try { await root('mount', '-t', 'tmpfs', '-o', 'size=48m', 'tmpfs', dir); } catch { return t.skip('only root can make a small disk'); }
+  try {
+    await fs.cp(aside, dir, { recursive: true });
+    const fill = path.join(dir, 'fill'), master = await fs.readFile(path.join(dir, 'master.m3u8'), 'utf8');
+    await assert.rejects(fs.writeFile(fill, Buffer.alloc(64 * 1024 * 1024)), { code: 'ENOSPC' });
+    for (let i = 0; i < 4; i++) await tryNow();
+    assert.deepEqual(await jobOf(id, 'finish'), WAITING);
+    assert.equal((await c.get(`/media/videos/${id}/master.m3u8`)).body, master);
+    assert.deepEqual((await fs.readdir(dir)).filter((n) => /^work-|\.tmp$/.test(n)), [], 'half-made files give their room back');
+    await fs.rm(fill); await tryNow();
+    const v = await see(c, id);
+    assert.equal(v.status, 'review'); assert.deepEqual(v.qualities, [360, 480, 720]); await checkStream(c, v);
+  } finally { await root('umount', dir); }
+});
+
+test('a file that keeps crashing the converter is given up on, but a video that already plays is published as it is', async (t) => {
+  const c = await s.user(), clip = await clips(t), file = await clip.make('a.mp4', ...picture('1280x720', 30, 2), ...tone(2), ...H264), bytes = await fs.readFile(file);
+  const whole = await uploadAndConvert(s, c, file), playing = await halfway(c, bytes), last = await halfway(c, bytes);
+  // "last" had every quality ready when its worker vanished on the third try
+  await fs.cp(folder(whole.id), folder(last), { recursive: true });
+  await s.db.query(`update jobs set state = 'running', attempts = 3, locked_at = now() - interval '1 hour' where kind = 'finish' and payload->>'videoId' = $1`, [last]);
+  const bad = await upload(c, bytes), mend = await brokenFfmpeg(clip, 'kill -SEGV $$');
+  try { for (let i = 0; i < 4; i++) await tryNow(); } finally { mend(); }
+  assert.equal((await see(c, bad)).status, 'failed'); assert.match((await see(c, bad)).statusReason, /Export it again/);
+  await assert.rejects(fs.stat(folder(bad)));
+  for (const [id, qualities] of [[playing, [360]], [last, [360, 480, 720]]]) {
+    const v = await see(c, id);
+    assert.equal(v.status, 'review'); assert.deepEqual(v.qualities, qualities); await checkStream(c, v);
+  }
 });
 
 test('a job left running by a crash is picked up again, and a poisonous one is not retried for ever', async (t) => {

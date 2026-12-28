@@ -17,6 +17,7 @@ const LOST = "We lost touch with your phone for too long, so this round doesn't 
 const WAITED = 'This round waited too long to start. Start a new one.';
 const REPLACED = 'You started another round, so this one stopped.';
 const CHANGED = 'This song was just updated, so this round had to stop. Start a new one.';
+const GONE = 'This song was taken down, so this round had to stop. Pick another one.';
 const over = (message) => new ApiError(409, 'round_over', message);
 
 /* ---------- notes ---------- */
@@ -43,6 +44,7 @@ async function lockRound(t, id, { userId, visitor }) {
 /** Why this round can't go on, or null. Waiting too long ends it, whoever asks first. */
 function whyOver(round, now) {
   if (round.status === 'void') return round.void_reason;
+  if (!round.video_id) return GONE;
   if (round.chart_now !== round.chart_version) return CHANGED;
   if (round.status === 'ready' && now - round.created_at > READY_MS) return WAITED;
   if (round.status === 'playing' && now - round.started_at - round.committed_ms > MAX_LAG_MS) return LOST;
@@ -177,8 +179,11 @@ export function beatRound(ctx, id, who, { seq, upTo, inputs }) {
 
 const BEST_SCORE_SQL = `select max(score) as best from rounds where user_id = $1 and id <> $2 and status = 'finished' and review in ('none','cleared')`;
 
-/** Ends the round and works out the score from the taps. Sending the same ending again gives the same result. */
-export async function finishRound(ctx, id, who, { upTo, inputs }) {
+/**
+ * Ends the round and works out the score from the taps. Sending the same ending again gives the same result.
+ * countGuest(isNew) says whether a guest's round goes into the public numbers.
+ */
+export async function finishRound(ctx, id, who, { upTo, inputs }, countGuest = () => true) {
   const sent = digest([upTo, inputs]);
   const round = await withRound(ctx, id, who, async (t, r, now) => {
     if (r.status === 'finished') {
@@ -191,16 +196,19 @@ export async function finishRound(ctx, id, who, { upTo, inputs }) {
     const notes = notesOf(r), { errors: _, hits, ...result } = scoreRound(notes, all);
     let look = { reason: null, evidence: null };
     if (r.user_id) {
-      const earlier = await t.many(`select inputs from rounds where video_id = $1 and id <> $2 and chart_version = $3 and status = 'finished' order by user_id = $4 desc nulls last, finished_at desc limit 40`,
-        [r.video_id, id, r.chart_version, r.user_id]);
+      const others = `select inputs from rounds where video_id = $1 and id <> $2 and chart_version = $3 and status = 'finished'`;
+      const earlier = await t.many(`(${others} and user_id = $4 order by finished_at desc limit 40)
+        union all (${others} and user_id is distinct from $4 order by finished_at desc limit 40)`, [r.video_id, id, r.chart_version, r.user_id]);
       const before = await t.many(`select id, steadiness from rounds where user_id = $1 and status = 'finished' and review in ('none','flagged') and steadiness is not null order by finished_at desc limit $2`,
         [r.user_id, ROUNDS_TOGETHER - 1]);
       look = checkTiming({ notes, hits, inputs: all, earlier: earlier.map((e) => e.inputs), before: before.map((b) => b.steadiness) });
       if (look.together) await t.query(`update rounds set review = 'flagged', review_reason = $2 where id = any($1) and review = 'none'`, [before.filter((b) => b.steadiness > 0).map((b) => b.id), look.reason]);
     }
+    const uncounted = !r.user_id && result.score > 0
+      && !countGuest(!await t.one(`select 1 from rounds where visitor_id = $1 and user_id is null and status = 'finished' and score > 0 and not uncounted limit 1`, [r.visitor_id]));
     return t.one(`update rounds set status = 'finished', finished_at = $2, inputs = $3, committed_ms = $4, score = $5, accuracy = $6, max_combo = $7,
-        review = $8, review_reason = $9, last_beat = $10, steadiness = $11 where id = $1 returning *`,
-      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence]);
+        review = $8, review_reason = $9, last_beat = $10, steadiness = $11, uncounted = $12 where id = $1 returning *`,
+      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence, uncounted]);
   });
   const answer = { result: round.last_beat.result, ...(await standing(ctx.db, round)) };
   if (round.contest_id) answer.triesLeft = await triesLeft(ctx.db, round.contest_id, round.user_id, new Date(ctx.clock.now()));

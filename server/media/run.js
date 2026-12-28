@@ -7,7 +7,13 @@ export class BadFile extends Error {}
 export class TookTooLong extends Error {}
 
 const OUR_FAULT = /No space left on device|Cannot allocate memory|Permission denied|Read-only file system|Input\/output error|Too many open files|Resource temporarily unavailable|No such filter|Unknown encoder|Option not found/i;
+/** The program tripped over the file. Unlike being killed from outside, that may well happen every time. */
+const CRASHES = new Set(['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL']);
+const CANNOT_START = new Set([126, 127]);
 const KEEP = 32 * 1024;
+
+/** A full disk, no memory, a program that isn't there: it passes, or we fix it, and has nothing to do with the file. */
+export const systemTrouble = (e) => !e.crashed && Boolean(e.ourFault || e.syscall);
 
 /**
  * Runs ffmpeg or ffprobe. The child gets no secrets from our environment, a lower CPU priority than the
@@ -39,7 +45,8 @@ export function run(bin, args, { signal, timeoutMs, nice = 10, onData } = {}) {
       if (stopWith) return reject(stopWith);
       if (code === 0) return resolve({ out, err });
       const e = new Error(`${bin} stopped (${killedBy || `code ${code}`}): ${err.slice(-600)}`);
-      e.ourFault = Boolean(killedBy) || OUR_FAULT.test(err);
+      e.crashed = CRASHES.has(killedBy);
+      e.ourFault = Boolean(killedBy) || CANNOT_START.has(code) || OUR_FAULT.test(err);
       reject(e);
     }
   });

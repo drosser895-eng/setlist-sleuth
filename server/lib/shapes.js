@@ -20,8 +20,7 @@ export const countedUser = (alias) => `(not ${alias}.is_test and ${alias}.role <
 
 export const VIDEO_FIELDS_SQL = `v.id, v.user_id, v.title, v.description, v.genre, v.status, v.status_reason, v.duration_ms, v.width, v.height,
   v.qualities, v.allow_arena, v.arena_ready, v.received_bytes, v.size_bytes, v.created_at, v.playable_at, v.published_at,
-  a.handle as artist_handle, a.display_name as artist_name,
-  (select count(*) from views vw join visitors vs on vs.id = vw.visitor_id where vw.video_id = v.id and not vs.is_test) as view_count`;
+  v.view_count, a.handle as artist_handle, a.display_name as artist_name`;
 export const VIDEO_FROM_SQL = `from videos v join users a on a.id = v.user_id`;
 export const VIDEO_COLUMNS_SQL = `${VIDEO_FIELDS_SQL} ${VIDEO_FROM_SQL}`;
 /** Same thing with extra columns: `${videoSelect('v.playable_at, $1::int as n')} where v.id = $2`. */

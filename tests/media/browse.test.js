@@ -35,6 +35,16 @@ test('search ranks title over artist over description, forgives typos and accent
   assert.deepEqual(await find('sunrise'), ['Sunrise Cruise']);
 });
 
+test('no title or search words can break search for everyone', async () => {
+  const c = await s.user(), viewer = s.client();
+  for (const title of ['Ⅷ'.repeat(120), '㎉'.repeat(120), 'ŉ'.repeat(120), 'x'.repeat(120)]) await liveVideo(s, c, { title, description: '㋿'.repeat(2000), genre: 'gospel' });
+  await liveVideo(s, c, { title: 'Quiet Lanterns', genre: 'gospel' });
+  const find = async (q) => { const r = await viewer.get(`/api/videos?genre=gospel&q=${encodeURIComponent(q)}`); assert.equal(r.status, 200, q.slice(0, 20)); return names(r); };
+  assert.deepEqual(await find('lantrens'), ['Quiet Lanterns']);
+  for (const q of ['ŉ', 'ʼ', 'aʼb', 'Ⅷ'.repeat(200), '㎉'.repeat(200), 'z'.repeat(200), 'ﷺ'.repeat(200), '⑴⒜½', '㋿'.repeat(200)]) await find(q);
+  assert.equal((await find('x'.repeat(120))).length, 1, 'a very long word is still found');
+});
+
 test('lists show only live videos, newest or most watched first', async () => {
   const c = await s.user(), viewer = s.client();
   const genre = 'jazz';
@@ -88,6 +98,39 @@ test('a view needs 8 real seconds and counts once per visitor, video and day', a
   assert.equal((await a.get(`/api/videos/${id}`)).body.video.views, 3);
 });
 
+test('opening a video page leaves no record of the visitor; only a counted view does', async () => {
+  const owner = await s.user(), id = await liveVideo(s, owner), rows = async () => (await s.db.one('select count(*) as n from visitors')).n;
+  const before = await rows(), c = s.client();
+  for (let i = 0; i < 5; i++) assert.equal((await s.client().get(`/api/videos/${id}`)).status, 200);
+  const { viewToken } = (await c.get(`/api/videos/${id}`)).body;
+  assert.equal((await c.post(`/api/videos/${id}/view`, { viewToken })).status, 204, 'too soon to count');
+  assert.equal((await s.client().post(`/api/videos/${id}/view`, { viewToken: '1.made-up' })).status, 400);
+  assert.equal(await rows(), before);
+  now += 9000; assert.equal((await c.post(`/api/videos/${id}/view`, { viewToken })).status, 204);
+  assert.equal(await rows(), before + 1);
+  assert.equal((await c.get(`/api/videos/${id}`)).body.video.views, 1);
+});
+
+test('the stored number of views always matches the views themselves', async () => {
+  const owner = await s.user(), [a, b] = [await liveVideo(s, owner), await liveVideo(s, owner)], people = [s.client(), s.client(), await s.user()];
+  const same = async (want, why) => {
+    const rows = await s.db.many(`select v.view_count, (select count(*) from views w join visitors p on p.id = w.visitor_id where w.video_id = v.id and not p.is_test) as real
+      from videos v where v.id = any($1) order by v.id = $2 desc`, [[a, b], a]);
+    assert.deepEqual(rows.map((r) => r.view_count), want, why); assert.deepEqual(rows.map((r) => r.real), want, why);
+    assert.equal((await people[1].get(`/api/videos/${a}`)).body.video.views, want[0], why);
+  };
+  for (const c of people) for (const id of [a, b, a]) { const { viewToken } = (await c.get(`/api/videos/${id}`)).body; now += 9000; await c.post(`/api/videos/${id}/view`, { viewToken }); }
+  await same([3, 3], 'a second view the same day adds nothing');
+  const mark = (on) => s.db.query('update visitors set is_test = $2 where user_id = $1', [people[2].user.id, on]);
+  await mark(true); await same([2, 2], 'marked as a test account');
+  await mark(true); await same([2, 2], 'marked twice');
+  await s.db.query('delete from views where video_id = $1 and visitor_id in (select id from visitors where is_test)', [b]); await same([2, 2], 'a test view removed');
+  await mark(false); await same([3, 2], 'and back');
+  await s.db.query('delete from visitors where id = $1', [people[0].cookies.get('btv_visitor')]); await same([2, 1], 'a visitor removed');
+  await s.db.query('delete from views where video_id = $1', [b]); await same([2, 0]);
+  assert.equal((await owner.delete(`/api/videos/${a}`)).status, 204);
+});
+
 test('one address cannot stuff the count, but a full cafe still counts', async (t) => {
   const real = await startTestServer({ env: { RATE_LIMITS: 'true', TRUST_PROXY: '1' }, clock: { now: () => now } }); t.after(() => real.stop());
   const owner = await real.user(), id = await liveVideo(real, owner), others = await Promise.all(Array.from({ length: 12 }, () => liveVideo(real, owner)));
@@ -139,6 +182,30 @@ test('the wrong kind of value anywhere is a clear 400, never a crash', async () 
   }
   for (const u of [`/api/videos/${id}/file?offset=0&offset=1`, `/api/videos/${id}/file?offset[a]=1`]) await answer(await c.put(u, Buffer.from('x')), u);
   for (const u of ['/media/videos/%ff/x', `/media/videos/${id}/%ff`, `/media/videos/${id}/%00`]) await answer(await c.get(u), u);
+});
+
+test('an artist cannot stop a contest on their song by turning the Arena off or deleting it', async () => {
+  const c = await s.user(), id = await liveVideo(s, c);
+  const contest = async (from, to) => (await s.db.one(`insert into contests (title, video_id, rules, starts_at, ends_at)
+    values ('Cup', $1, 'r', to_timestamp($2 / 1000.0), to_timestamp($3 / 1000.0)) returning id`, [id, from, to])).id;
+  const off = () => c.patch(`/api/videos/${id}`, { allowArena: false, title: 'New' });
+  const ends = new Date(now + 3600_000), when = new RegExp(`contest.*${ends.getUTCDate()}.*UTC.*after`);
+  await contest(now + 60_000, +ends);
+  const r = await off();
+  assert.equal(r.status, 409, 'upcoming'); assert.match(r.body.error.message, when);
+  assert.equal((await c.get(`/api/videos/${id}`)).body.video.title, 'Night Drive', 'nothing is half saved');
+  assert.equal((await c.patch(`/api/videos/${id}`, { title: 'Still fine', allowArena: true })).status, 200);
+  now += 120_000;
+  assert.equal((await off()).status, 409, 'open');
+  const gone = await c.delete(`/api/videos/${id}`);
+  assert.equal(gone.status, 409); assert.match(gone.body.error.message, when);
+  now += 3600_000;
+  assert.equal((await off()).status, 200, 'over');
+  const next = await contest(now, now + 60_000);
+  assert.equal((await off()).status, 200, 'it was off already, so nothing changes');
+  await c.patch(`/api/videos/${id}`, { allowArena: true });
+  await s.db.query(`update contests set status = 'cancelled' where id = $1`, [next]);
+  assert.equal((await off()).status, 200, 'cancelled'); assert.equal((await c.delete(`/api/videos/${id}`)).status, 204);
 });
 
 test('the owner can edit, with the same checks as a new upload', async () => {

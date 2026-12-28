@@ -17,8 +17,8 @@ test('public numbers', async (t) => {
 
   await t.test('a new site shows zeros and claims nothing', async () => {
     const n = await numbers();
-    assert.deepEqual([n.startedAt, n.days, n.week, n.total], [null, [], { viewers: 0, players: 0, returningPlayers: 0, returnRate: null, tipClicks: 0 },
-      { artists: 0, videos: 0, views: 0, players: 0, rounds: 0, tipClicks: 0, shares: 0 }]);
+    assert.deepEqual([n.startedAt, n.days, n.week, n.total], [null, [], { viewers: 0, players: 0, signedInPlayers: 0, guestPlayers: 0, returningPlayers: 0, returnRate: null, tipClicks: 0 },
+      { artists: 0, videos: 0, views: 0, players: 0, signedInPlayers: 0, guestPlayers: 0, rounds: 0, tipClicks: 0, shares: 0 }]);
   });
 
   const artist = await s.user('artist1'), ann = await s.user('ann'), bob = await s.user('bob'), cat = await s.user('cat');
@@ -40,11 +40,12 @@ test('public numbers', async (t) => {
     await round({ user: cat, video, review: 'refused' }, 10);                                                          // cheated last week: not a player then
     await round({ visitor: guest, video }, 2);                                                                         // a guest is a player, but can't be recognised as returning
     await round({ user: bob, video, status: 'void' }, 0); await round({ user: bob, video, status: 'playing', at: null, created_at: new Date() }, 0);
+    await round({ user: ann, video, score: 0 }, 0); await round({ user: bob, video, uncounted: true }, 0);                // no points, or over the cap for one address
     await round({ user: tester, video }, 0); await round({ user: staff, video }, 0);
 
     const n = await numbers();
-    assert.deepEqual(n.week, { viewers: 2, players: 3, returningPlayers: 1, returnRate: 0.5, tipClicks: 2 });
-    assert.deepEqual(n.total, { artists: 1, videos: 1, views: 5, players: 4, rounds: 6, tipClicks: 2, shares: 0 });
+    assert.deepEqual(n.week, { viewers: 2, players: 3, signedInPlayers: 2, guestPlayers: 1, returningPlayers: 1, returnRate: 0.5, tipClicks: 2 });
+    assert.deepEqual(n.total, { artists: 1, videos: 1, views: 5, players: 4, signedInPlayers: 3, guestPlayers: 1, rounds: 6, tipClicks: 2, shares: 0 });
     assert.equal(n.startedAt, day(9));
     assert.equal(n.days.length, 10);
     assert.deepEqual(n.days[0], { day: day(9), viewers: 1, players: 0, tipClicks: 0 });
@@ -59,6 +60,15 @@ test('public numbers', async (t) => {
       await s.db.query('insert into shares(visitor_id,target,target_id,day) values ($1,$2,$3,$4)', [guest, target, id, day(0)]);
     }
     assert.equal((await numbers()).total.shares, 3);
+  });
+
+  await t.test('deleting videos changes neither who played nor what never counted', async () => {
+    const before = await numbers(), gone = await addVideo(s.db, artist), staffGone = await addVideo(s.db, staff);
+    await round({ user: cat, video: gone }, 0); await round({ user: cat, video: staffGone }, 0);
+    for (const id of [gone, staffGone]) await s.db.query(`insert into shares(visitor_id,target,target_id,day) values ($1,'video',$2,$3)`, [guest, id, day(0)]);
+    await s.db.query('delete from videos where id = any($1)', [[gone, staffGone]]);
+    const after = await numbers();
+    assert.deepEqual([after.total.rounds, after.total.players, after.total.shares], [before.total.rounds + 1, before.total.players, before.total.shares + 1]);
   });
 
   await t.test('a banned artist disappears from the numbers', async () => {

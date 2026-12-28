@@ -4,6 +4,7 @@ import { migrate } from './migrate.js';
 import { createApp } from './app.js';
 import { createMailer } from './lib/mailer.js';
 import { startWorker } from './media/worker.js';
+import { startContestClock } from './arena/contests.js';
 
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
@@ -14,13 +15,14 @@ const server = createApp({ db, config, mailer }).listen(config.port, (err) => {
   console.log(`BlazeTV is running at ${config.publicUrl} (port ${config.port})`);
 });
 const worker = config.runWorker ? startWorker({ db, config }) : null;
+const contestClock = startContestClock({ db });
 
 let stopping = false;
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => {
   if (stopping) process.exit(1);
   stopping = true;
   server.close();
-  await worker?.stop();
+  await Promise.all([worker?.stop(), contestClock.stop()]);
   await db.close();
   process.exit(0);
 });

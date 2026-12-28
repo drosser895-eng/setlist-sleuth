@@ -3,17 +3,17 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isUuid } from '../lib/validate.js';
 import { inspect } from './probe.js';
-import { BadFile, TookTooLong } from './run.js';
-import { makePoster, makeQualities, qualitiesFor, writeMaster } from './transcode.js';
+import { BadFile, TookTooLong, systemTrouble } from './run.js';
+import { listedQualities, makePoster, makeQualities, qualitiesFor, writeMaster } from './transcode.js';
 import { chartFromSource } from './arena.js';
 import { deleteVideoFiles, sourcePath, videoDir } from './storage.js';
 
 export { rebuildChart } from './arena.js';
 
-const MAX_ATTEMPTS = 3, RETRY_SECONDS = [30, 180];
+const MAX_ATTEMPTS = 3, RETRY_SECONDS = [30, 180], WAIT_SECONDS = [600, 3600];
 const HEARTBEAT_MS = 10_000, LOST_AFTER_SECONDS = 60, POLL_MS = 1000, SWEEP_MS = 10 * 60_000;
 const UNFINISHED_HOURS = 48, ORPHAN_DAYS = 7;
-const OUR_FAULT = 'Something went wrong on our side while converting this video. Please upload it again.';
+const GAVE_UP = "We tried three times but couldn't convert this video. Export it again as an MP4 and upload the new file.";
 const TOO_HEAVY = 'This video took too long to convert. Export it at 1080p, 30 frames a second, and upload it again.';
 
 class Superseded extends Error {}                              // the video was deleted or removed, or another worker has the job
@@ -46,24 +46,26 @@ async function prepare(ctx, id) {
 async function finish(ctx, id, { info }, attempt) {
   const { config, signal } = ctx;
   const source = sourcePath(config, id), dir = videoDir(config, id);
-  // The last try only publishes what is already there: a video that plays must not be lost to our own trouble.
+  // After three crashes only publish what is already there: a video that plays must not be lost.
   const extras = attempt < MAX_ATTEMPTS;
   if (extras && info.audioIndex !== null) {
     // The Arena is an extra. If the sound can't be charted the video still goes live without it.
-    await chartFromSource(ctx, id, info).catch((e) => { alive(signal); console.error(`no beat chart for video ${id}:`, e.message); });
+    await chartFromSource(ctx, id, info).catch((e) => { alive(signal); if (systemTrouble(e)) throw e; console.error(`no beat chart for video ${id}:`, e.message); });
   }
   const [first, ...better] = qualitiesFor(info);
-  let ready = [first];
+  const listed = await listedQualities(dir);
+  let ready = listed.length ? listed : [first];
   if (extras && better.length) {
     try {
       await makeQualities({ source, dir, info, qualities: better, threads: ctx.threads, signal, timeoutMs: timeLimit(info), nice: 12 });
       ready = [first, ...better];
+      await writeMaster(dir, info, ready);
     } catch (e) {
       if (!(e instanceof TookTooLong || e instanceof BadFile)) throw e;
-      console.error(`video ${id} stays at ${first}p:`, e.message);     // it already plays, so keep what works
+      console.error(`video ${id} stays at ${ready.join(', ')}p:`, e.message);     // it already plays, so keep what works
     }
   }
-  await writeMaster(dir, info, ready);
+  if (!listed.length) await writeMaster(dir, info, ready);
   const bytes = await tidy(dir);
   return async (t) => {
     const row = await t.one(`update videos v set qualities = $2, stored_bytes = $3, status_reason = null,
@@ -137,19 +139,23 @@ async function runJob(ctx, job) {
     if (e instanceof Superseded || video?.status !== 'processing') return void await settle(db, job, `state = 'done', error = 'no longer needed'`);
     if (e instanceof BadFile) return void await fail(db, config, job, e.message, e.cause ?? e);
     if (e instanceof TookTooLong) return void await fail(db, config, job, TOO_HEAVY, e);
-    console.error(`${job.kind} job ${job.id}, try ${job.attempts} of ${MAX_ATTEMPTS}:`, e.message);
-    if (job.attempts >= MAX_ATTEMPTS) return void await fail(db, config, job, OUR_FAULT, e);
-    await settle(db, job, `state = 'queued', error = $3, run_after = now() + make_interval(secs => $4)`, [e.message.slice(0, 2000), RETRY_SECONDS[job.attempts - 1]]);
+    console.error(`${job.kind} job ${job.id}, try ${job.attempts}:`, e.message);
+    if (e.crashed && job.attempts < MAX_ATTEMPTS) return void await settle(db, job, `state = 'queued', error = $3, run_after = now() + make_interval(secs => $4)`, [e.message.slice(0, 2000), RETRY_SECONDS[job.attempts - 1]]);
+    if (e.crashed) return void await fail(db, config, job, GAVE_UP, e);
+    // Anything else is our trouble, such as a full disk. The file may be fine, so keep it and wait for as long as it takes:
+    // as long again as the job has waited so far, so an odd file that only looks like our trouble costs little.
+    await tidy(videoDir(config, id)).catch(() => {});
+    await settle(db, job, `state = 'queued', attempts = attempts - 1, error = $3, run_after = now() + greatest(make_interval(secs => ${WAIT_SECONDS[0]}), least(now() - created_at, make_interval(secs => ${WAIT_SECONDS[1]})))`, [e.message.slice(0, 2000)]);
   } finally {
     clearInterval(heartbeat);
   }
 }
 
-/** Jobs whose worker stopped without a word (a crash or a power cut) go back in the queue. */
+/** Jobs whose worker stopped without a word (a crash or a power cut) go back in the queue. A video that can't be played yet gets three tries. */
 async function recover({ db, config }) {
   const lost = `state = 'running' and locked_at < now() - make_interval(secs => ${LOST_AFTER_SECONDS})`;
-  for (const job of await db.many(`select id, kind, payload, attempts from jobs where ${lost} and attempts >= $1`, [MAX_ATTEMPTS])) {
-    await fail(db, config, job, OUR_FAULT, 'the worker stopped during the last try');
+  for (const job of await db.many(`select id, kind, payload, attempts from jobs where ${lost} and kind = 'prepare' and attempts >= $1`, [MAX_ATTEMPTS])) {
+    await fail(db, config, job, GAVE_UP, 'the worker stopped during the last try');
   }
   await db.query(`update jobs set state = 'queued', locked_at = null, run_after = now() where ${lost}`);
 }

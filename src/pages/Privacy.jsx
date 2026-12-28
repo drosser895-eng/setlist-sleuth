@@ -27,7 +27,7 @@ export default function Privacy() {
       <h2>Keeping bad actors out</h2>
       <p>To stop password guessing and spam, the server looks at your internet address for a short while and then forgets it.</p>
       <h2>Deleting everything</h2>
-      <p>Go to <Link to="/studio/account">your account</Link> and press "Delete my account". Your account, videos, scores and tip links are removed right away. We keep a short record of what our own team did, such as taking down a video.</p>
+      <p>Go to <Link to="/studio/account">your account</Link> and press "Delete my account". Your account, videos, scores and tip links are removed right away. If you placed in a finished contest, your place and score stay there without your name. We keep a short record of what our own team did, such as taking down a video.</p>
       <h2>Children</h2>
       <p>BlazeTV accounts are for people 13 and older. If you think a younger child has one, tell us and we'll remove it.</p>
       <Contact site={site} />

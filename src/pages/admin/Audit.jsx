@@ -11,12 +11,12 @@ export default function Audit() {
   return (
     <>
       <h1 className="title">History</h1>
-      <p>Everything admins did, newest first. Nothing here can be changed or deleted.</p>
+      <p>Everything admins did, and every contest that closed or changed by itself, newest first. Nothing here can be changed or deleted.</p>
       {data.entries.length === 0 && <p className="lead">Nothing yet.</p>}
       <ul className="lines">
         {data.entries.map((e) => (
           <li key={e.id}>
-            <b>{e.action.replace('.', ' ')}</b> by {e.admin ? `@${e.admin}` : 'a deleted account'} <span className="quiet">{dateTime(e.at)}</span>
+            <b>{e.action.replace('.', ' ')}</b> by {e.admin ? `@${e.admin}` : 'the site itself, or an account that is gone'} <span className="quiet">{dateTime(e.at)}</span>
             <details><summary>Details</summary><pre className="code small">{e.target}{'\n'}{JSON.stringify(e.detail, null, 2).replaceAll('\\n', '\n')}</pre></details>
           </li>
         ))}

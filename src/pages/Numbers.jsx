@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import '../styles/numbers.css';
 import DayChart from '../components/DayChart.jsx';
 import { ErrorState, PageBones } from '../components/States.jsx';
-import { date, dateTime, number } from '../lib/format.js';
+import { count, date, dateTime, number } from '../lib/format.js';
 import { useApi } from '../lib/useApi.js';
 import { useLive } from '../lib/useLive.js';
 import { usePageTitle } from '../lib/usePageTitle.js';
 
 const CHARTS = [['viewers', 'People watching', 'var(--blue)'], ['players', 'People playing', 'var(--red)'], ['tipClicks', 'Tip links opened', 'var(--ink)']];
+const split = (n) => `${number(n.signedInPlayers)} signed in, ${count(n.guestPlayers, 'guest')}.`;
 const longDay = (day) => date(`${day}T12:00:00`);
 
 export default function Numbers() {
@@ -35,7 +36,7 @@ export default function Numbers() {
         <p>{how.week}</p>
         <ul className="figures figures-big">
           <Figure n={week.viewers} one="person watched" name="people watched" note={how.viewers} />
-          <Figure n={week.players} one="person played" name="people played" note={how.players} />
+          <Figure n={week.players} one="person played" name="people played" note={`${split(week)} ${how.players}`} />
           <Figure n={week.returnRate === null ? <span className="figure-n figure-words">Too soon to say</span> : <span className="figure-n">{Math.round(week.returnRate * 100)}%</span>} name="of last week's players came back" note={week.returnRate === null ? how.returnRate : `${number(week.returningPlayers)} of them. ${how.returnRate}`} />
           <Figure n={week.tipClicks} one="tip link opened" name="tip links opened" note={how.tipClicks} />
         </ul>
@@ -65,7 +66,7 @@ export default function Numbers() {
           <Figure n={total.artists} one="artist" name="artists" note={how.artists} />
           <Figure n={total.videos} one="video" name="videos" note={how.videos} />
           <Figure n={total.views} one="view" name="views" note={how.views} />
-          <Figure n={total.players} one="player" name="players" note={how.players} />
+          <Figure n={total.players} one="player" name="players" note={`${split(total)} ${how.guestPlayers}`} />
           <Figure n={total.rounds} one="round played" name="rounds played" note={how.rounds} />
           <Figure n={total.tipClicks} one="tip link opened" name="tip links opened" note={how.tipClicks} />
           <Figure n={total.shares} one="share" name="shares" note={how.shares} />

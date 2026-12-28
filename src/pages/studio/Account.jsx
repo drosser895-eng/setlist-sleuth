@@ -38,6 +38,8 @@ export default function Account() {
       <Sheet open={closing} onClose={() => setClosing(false)} title="Delete your account?">
         <form className="stack" onSubmit={close.submit}>
           <p className="lead">Your videos, scores and tip links go away and can't come back. Type your password if you're sure.</p>
+          {user.isArtist && <p>Contests still running on your songs are called off, and finished ones keep their winners and scores.</p>}
+          <p>If you placed in a finished contest, your place stays there without your name.</p>
           <FormError error={close.error} fields={['password']} />
           <PasswordField label="Password" name="password" minLength={1} autoComplete="current-password" error={close.error} />
           <button className="btn btn-red btn-wide" disabled={close.busy}>{close.busy ? 'Deleting' : 'Delete everything'}</button>

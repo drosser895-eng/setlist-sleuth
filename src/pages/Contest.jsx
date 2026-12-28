@@ -22,25 +22,27 @@ export default function Contest() {
   if (!data) return <PageBones />;
   const { contest, board, me, triesLeft } = data;
   const { video, state } = contest;
-  const play = `/arena/play/${video.id}?contest=${contest.id}`;
+  const practice = video && `/arena/play/${video.id}`;
   const winner = contest.winners?.[0];
 
   return (
     <>
       <header className="band on-red contest-head">
-        <div className="contest-pic"><Poster video={video} eager /></div>
+        {video && <div className="contest-pic"><Poster video={video} eager /></div>}
         <div className="stack">
           <h1 className="big">{contest.title}</h1>
-          <p className="lead">Play <Link to={`/v/${video.id}`}>{video.title}</Link> by <Link to={`/a/${video.artist.handle}`}>{video.artist.displayName}</Link>. The highest score wins.</p>
+          {!video && state !== 'cancelled' && <p className="lead">The song this contest was played on was taken down. The results stay.</p>}
+          {video && <p className="lead">Play <Link to={`/v/${video.id}`}>{video.title}</Link> by <Link to={`/a/${video.artist.handle}`}>{video.artist.displayName}</Link>. The highest score wins.</p>}
           {state === 'open' && <p className="contest-clock"><span>Ends in</span><Countdown to={contest.endsAt} onEnd={reload} /></p>}
           {state === 'upcoming' && <p className="contest-clock"><span>Starts in</span><Countdown to={contest.startsAt} onEnd={reload} /></p>}
-          {state === 'closed' && <p className="lead"><b>{winner ? `${winner.displayName} won with ${number(winner.score)}.` : 'This contest is over. Nobody finished a round.'}</b></p>}
-          {state === 'cancelled' && <p className="alert">This contest was cancelled. You can still play the song for fun.</p>}
+          {state === 'closed' && <p className="lead"><b>{!contest.final ? 'This contest is over.' : winner ? `${winner.displayName} won with ${number(winner.score)}.` : 'This contest is over. Nobody got on the board.'}</b></p>}
+          {state === 'closed' && !contest.final && <p>We're checking the last scores, so the board can still change.</p>}
+          {state === 'cancelled' && <p className="alert">{contest.note ?? 'This contest was called off.'}{video && ' You can still play the song for fun.'}</p>}
           <div className="row">
-            {state === 'open' && (triesLeft === 0
-              ? <><p className="alert">You've used today's tries. Your best score stays on the board, and you get new tries tomorrow.</p><Link className="btn btn-wide-phone" to={`/arena/play/${video.id}`}>Practice this song</Link></>
-              : <Link className="btn btn-wide-phone" to={play}>{me ? 'Play again' : 'Play now, free'}</Link>)}
-            {state !== 'open' && <Link className="btn btn-wide-phone" to={`/arena/play/${video.id}`}>{state === 'upcoming' ? 'Practice this song' : 'Play it for fun'}</Link>}
+            {video && state === 'open' && (triesLeft === 0
+              ? <><p className="alert">You've used today's tries. Your best score stays on the board, and you get new tries tomorrow.</p><Link className="btn btn-wide-phone" to={practice}>Practice this song</Link></>
+              : <Link className="btn btn-wide-phone" to={`${practice}?contest=${contest.id}`}>{me ? 'Play again' : 'Play now, free'}</Link>)}
+            {video && state !== 'open' && <Link className="btn btn-wide-phone" to={practice}>{state === 'upcoming' ? 'Practice this song' : 'Play it for fun'}</Link>}
             <ShareButton className="btn-paper" title={contest.title} text={`Beat my score in ${contest.title} on BlazeTV`} path={`/arena/c/${contest.id}`} target="contest" targetId={contest.id} />
           </div>
           {state === 'open' && user && triesLeft > 0 && <p>You have {count(triesLeft, 'try', 'tries')} left today. Your best one counts.</p>}
@@ -49,14 +51,14 @@ export default function Contest() {
       </header>
       <div className="band contest-body">
         <section>
-          <h2 className="title">{state === 'closed' ? 'Final board' : 'Live board'}</h2>
-          <Board rows={state === 'closed' && contest.winners?.length ? contest.winners : board} me={me} />
+          <h2 className="title">{state === 'closed' ? (contest.final ? 'Final board' : 'Board') : state === 'cancelled' ? 'Board when it stopped' : 'Live board'}</h2>
+          <Board rows={board} me={me} empty={state === 'closed' || state === 'cancelled' ? 'Nobody is on the board.' : undefined} />
         </section>
         <section className="stack">
           <h2 className="title">Good to know</h2>
           <dl className="facts">
             <dt>Cost</dt><dd>Free. There is nothing to buy, and paying can't help you win.</dd>
-            <dt>The winner gets</dt><dd>{prizeLine(contest)[0].toUpperCase() + prizeLine(contest).slice(1)}.</dd>
+            {state !== 'cancelled' && <><dt>The winner gets</dt><dd>{prizeLine(contest)[0].toUpperCase() + prizeLine(contest).slice(1)}.</dd></>}
             <dt>How scores are checked</dt><dd>Your phone sends your taps, never a score. Our server plays them back against the song and works out the score itself.</dd>
             <dt>Open</dt><dd>{dateTime(contest.startsAt)} to {dateTime(contest.endsAt)}, your time</dd>
           </dl>

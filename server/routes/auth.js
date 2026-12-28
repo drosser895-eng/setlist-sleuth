@@ -5,6 +5,7 @@ import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
 import { dropSession, endSession, hashPassword, newToken, readCookies, requireUser, sha256, startSession, verifyPassword, visitorId } from '../lib/auth.js';
 import { checkNewPassword } from '../lib/passwords.js';
 import { loadMe } from '../lib/shapes.js';
+import { CALLED_OFF_BY_ARTIST, leaveResults, songGone } from '../arena/contests.js';
 import { deleteVideoFiles } from '../media/storage.js';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -148,7 +149,9 @@ export default function routes(ctx) {
     const videos = await db.tx(async (tx) => {
       await tx.query('select 1 from users where id=$1 for update', [req.user.id]);      // no new video can start while we list them
       const rows = await tx.many('select id from videos where user_id=$1', [req.user.id]);
-      await tx.query('delete from contests where video_id in (select id from videos where user_id=$1)', [req.user.id]);  // can't be played without the video
+      await songGone(tx, rows.map((v) => v.id), { now: new Date(clock.now()), note: CALLED_OFF_BY_ARTIST });
+      await leaveResults(tx, req.user.id);
+      await tx.query('delete from videos where user_id=$1', [req.user.id]);             // before the account, so rounds still know whose song it was
       await tx.query('delete from users where id=$1', [req.user.id]);
       return rows;
     });

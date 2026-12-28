@@ -62,6 +62,19 @@ test('admin', async (t) => {
     assert.equal(await audits(), n);
   });
 
+  await t.test('after a removal or a rejection the next upload is checked again; an approval restores trust', async () => {
+    const trusted = async () => (await s.db.one('select trusted from users where id=$1', [mia.user.id])).trusted;
+    const act = async (action, status) => { const v = await addVideo(s.db, mia, { status }); assert.equal((await boss.post(`/api/admin/videos/${v}/${action}`)).status, 200); return v; };
+    await act('approve', 'review'); assert.equal(await trusted(), true);
+    await act('remove', 'live'); assert.equal(await trusted(), false);
+    await act('approve', 'review'); assert.equal(await trusted(), true);
+    const rejected = await act('reject', 'review'); assert.equal(await trusted(), false);
+    await boss.post(`/api/admin/videos/${rejected}/restore`); assert.equal(await trusted(), false);
+    await act('approve', 'review');
+    const v = await addVideo(s.db, mia), { id } = (await fan.post('/api/reports', { target: 'video', targetId: v, reason: 'sexual' })).body;
+    await boss.post(`/api/admin/reports/${id}/action`); assert.equal(await trusted(), false);
+  });
+
   await t.test('two admins press at once: it happens once', async () => {
     const v = await addVideo(s.db, mia, { status: 'review' });
     const all = await Promise.all(['approve', 'reject', 'approve', 'reject'].map((a) => boss.post(`/api/admin/videos/${v}/${a}`)));

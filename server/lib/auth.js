@@ -64,19 +64,27 @@ export const requireUser = (req, _res, next) => next(req.user ? undefined : sign
 /** Outsiders get "not found", so the admin area doesn't announce itself. */
 export const requireAdmin = (req, _res, next) => next(req.user?.role === 'admin' ? undefined : notFound());
 
-/** Anonymous visitor id for counting. Call in routes that count something. */
-export async function visitorId({ db, config }, req, res) {
+/** Anonymous visitor id for a page that may count something later. Writes nothing down, so crawlers leave no trace. */
+export async function visitorCookie({ db, config }, req, res) {
   const cur = readCookies(req).btv_visitor;
   // A second person signing in on the same phone is a second person, so they get their own id.
   const known = isUuid(cur) && req.user ? await db.one('select user_id from visitors where id=$1', [cur]) : null;
   const samePerson = isUuid(cur) && !(known?.user_id && known.user_id !== req.user.id);
   const id = samePerson ? cur : crypto.randomUUID();
   if (id !== cur) res.cookie('btv_visitor', id, { ...cookieOptions(config), maxAge: 400 * 86400_000 });
+  return id;
+}
+/** The same id, saved. Call in routes that count something. */
+export async function visitorId(ctx, req, res) {
+  const id = await visitorCookie(ctx, req, res);
+  await saveVisitor(ctx, req, id);
+  return id;
+}
+export async function saveVisitor({ db }, req, id) {
   await db.query(`insert into visitors(id,user_id,is_test) values ($1,$2,$3)
     on conflict (id) do update set user_id=coalesce(visitors.user_id,excluded.user_id), is_test=visitors.is_test or excluded.is_test
     where (visitors.user_id is null and excluded.user_id is not null) or (excluded.is_test and not visitors.is_test)`,
     [id, req.user?.id ?? null, Boolean(req.user && (req.user.is_test || req.user.role === 'admin'))]);
-  return id;
 }
 
 /** Refuses changes that another website tries to make with someone's cookies. */

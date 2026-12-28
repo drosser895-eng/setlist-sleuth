@@ -124,6 +124,12 @@ export async function writeMaster(dir, info, qualities) {
   await fs.rename(tmp, path.join(dir, 'master.m3u8'));
 }
 
+/** The qualities a finished master playlist lists, or none if there isn't one yet. */
+export async function listedQualities(dir) {
+  const text = await fs.readFile(path.join(dir, 'master.m3u8'), 'utf8').catch((e) => { if (e.code === 'ENOENT') return ''; throw e; });
+  return [...text.matchAll(/^(\d+)\/index\.m3u8$/gm)].map((m) => Number(m[1]));
+}
+
 const W = 64, H = 64, SAMPLES = 24;
 /** 0 for black, white or flat frames; higher for a bright enough picture with contrast and detail. */
 function looks(frame) {
