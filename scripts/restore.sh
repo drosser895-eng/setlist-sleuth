@@ -43,7 +43,8 @@ step="restoring the database"
 # One transaction: if any of it fails, the old database is still there.
 {
   echo 'set client_min_messages = warning; drop schema public cascade; create schema public; grant usage on schema public to public;'
-  pg_restore --no-owner --no-privileges --file=- "$from/database.dump"
+  # A newer pg_dump writes a setting that an older database doesn't know. It isn't needed.
+  pg_restore --no-owner --no-privileges --file=- "$from/database.dump" | sed '1,40{/^SET transaction_timeout = 0;$/d;}'
 } | psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 --single-transaction > /dev/null
 
 step="putting the media files in place"

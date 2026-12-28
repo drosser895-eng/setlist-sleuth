@@ -159,6 +159,7 @@ test('the main journeys, on a phone and a laptop', async (t) => {
     const page = await site.visitor();
     await page.goto('/login');
     await link(page, /forgot/i).click();
+    await page.getByRole('heading', { name: /forgot your password/i }).waitFor();       // the log-in form has an email box too
     await page.getByLabel('Email').fill('mara@example.test');
     await page.locator('form .btn').click();
     await button(page, 'Try another email').waitFor();
