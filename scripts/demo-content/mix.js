@@ -174,7 +174,7 @@ function limit(raw, out, gain, song) {
 
 /** Returns { L, R, report }; report has the loudness of every instrument for checking the balance. */
 export function render(song) {
-  const n = Math.ceil((song.end + TAIL) * SR), mix = new Bus(n), room = new Bus(n), echoes = new Bus(n), report = {};
+  const n = Math.ceil((song.end + TAIL) * SR), mix = new Bus(n), room = new Bus(n), echoes = new Bus(n);
   const kicks = song.notes.filter((x) => x.bus === 'kick').map((x) => x.t).sort((a, b) => a - b);
   for (const [name, { voice, level, ...fx }] of Object.entries(song.buses)) {
     const bus = new Bus(n);
@@ -182,7 +182,6 @@ export function render(song) {
     shape(bus, fx, song);
     if (fx.duck) duck(bus, kicks, fx.duck, fx.duckTime ?? 0.11);
     const gain = db(level - loudness(bus)), { reverb: wet = 0, delay = 0 } = fx;
-    report[name] = level;
     for (let i = 0; i < n; i++) {
       const l = bus.L[i] * gain, r = bus.R[i] * gain;
       mix.L[i] += l; mix.R[i] += r; room.L[i] += l * wet; room.R[i] += r * wet; echoes.L[i] += l * delay; echoes.R[i] += r * delay;
@@ -191,7 +190,7 @@ export function render(song) {
   echo(echoes, mix, room, { time: song.beat * 0.75, ...song.echo });
   reverb(room, mix, song.room ?? {});
   master(mix, song);
-  return { L: mix.L, R: mix.R, report };
+  return mix;
 }
 
 export function wav({ L, R }) {

@@ -89,7 +89,8 @@ async function makeVideo(slug, file) {
     write: (data) => new Promise((ok, no) => { encode.finished.catch(no); encode.child.stdin.write(data, (err) => (err ? no(err) : ok())); }) });
   encode.child.stdin.end();
   await Promise.all([encode.finished, sound]);
-  await run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(work, 'picture.mp4'), '-i', path.join(work, 'sound.wav'), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart',
+  // Without aac_pns 0, ffmpeg swaps some drum hits for noise, and now and then one comes out as a loud click.
+  await run('ffmpeg', ['-y', '-v', 'error', '-i', path.join(work, 'picture.mp4'), '-i', path.join(work, 'sound.wav'), '-c:v', 'copy', '-c:a', 'aac', '-aac_pns', '0', '-b:a', '160k', '-shortest', '-movflags', '+faststart',
     '-metadata', `title=${song.title} (demo)`, path.join(work, 'done.mp4')]).finished;
   await fs.rename(path.join(work, 'done.mp4'), file);
   await fs.rm(work, { recursive: true, force: true });

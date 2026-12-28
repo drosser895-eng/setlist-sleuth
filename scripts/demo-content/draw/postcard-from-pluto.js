@@ -1,5 +1,5 @@
 /** Postcard from Pluto: a tiny planet, a letter with wings, and a very long way home. */
-import { C, TAU, clamp, ease, hash, lerp, pick, smooth, spring } from './kit.js';
+import { C, TAU, ease, hash, lerp, pick, smooth, spring } from './kit.js';
 
 function stars(p, k, speed, color = C.paper, count = 90) {
   for (let i = 0; i < count; i++) { const depth = 0.3 + hash(i + 2), x = ((hash(i) * 1400 - k.t * speed * depth) % 1400 + 1400) % 1400 - 60, y = hash(i + 31) * 740, r = 1.5 + 3 * hash(i + 77); if (speed > 300) p.line([[x, y], [x + speed * 0.07 * depth, y]], color, r * 1.6); else if (i % 11 === 0) p.star(x, y, 4, r * 6, r * 1.6, 0, C.yellow); else p.circle(x, y, r * (0.75 + 0.25 * Math.sin(k.beats * Math.PI + i)), color); }
