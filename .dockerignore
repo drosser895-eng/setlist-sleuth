@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+**/node_modules
+/build
+/media
+/backups
+/docs
+/tests
+*.log
+*.md
+firebase.json
+firestore.rules

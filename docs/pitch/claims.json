@@ -1,0 +1,284 @@
+{
+  "Independent artists post music videos, and fans tap along to the song like a game.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "Fans tip the artist on the artist's own page, and BlazeTV takes nothing.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "a tip goes straight to the artist's own page, with nothing of ours in between"
+  },
+  "On YouTube, an artist gets 70% of a Super Thanks tip after taxes and fees.": {
+    "type": "source",
+    "url": "https://support.google.com/youtube/answer/10878910",
+    "checked": "2026-12-28",
+    "says": "Creators get 70% of Super Thanks revenue recognized by Google. The 70% is calculated after taxes and fees are deducted (including App Store fees on iOS).",
+    "note": "Read through a web search on that date; the page itself could not be opened from the build machine."
+  },
+  "Beatstar, a phone game where you tap along to songs, passed $100 million in total revenue.": {
+    "type": "source",
+    "url": "https://mobilegamer.biz/space-apes-beatstar-hits-100m-despite-an-underwhelming-start/",
+    "checked": "2026-12-28",
+    "says": "Headline: \"Space Ape's Beatstar hits $100m – despite an underwhelming start\". The story says it passed $100m in total revenue.",
+    "note": "Read through a web search on that date; the page itself could not be opened from the build machine."
+  },
+  "Its makers switched it off on October 31, 2025.": {
+    "type": "source",
+    "url": "https://www.pocketgamer.biz/space-ape-developed-beatstar-and-country-star-go-offline",
+    "checked": "2026-12-28",
+    "says": "Development on both games would cease and their servers would shut down on October 31st, 2025.",
+    "note": "Read through a web search on that date; the page itself could not be opened from the build machine."
+  },
+  "We want to put the two together: a game people love to play, and tips we take nothing from.": {
+    "type": "plan"
+  },
+  "You can watch, play, sign up, tip and share in a phone's browser, with nothing to install.": {
+    "type": "test",
+    "file": "tests/web/journeys.test.js",
+    "name": "a stranger watches, plays, signs up, ranks, tips and shares"
+  },
+  "If the connection drops in the middle of an upload, it carries on where it stopped.": {
+    "type": "test",
+    "file": "tests/media/upload.test.js",
+    "name": "a piece cut off by a lost connection leaves nothing behind and the upload carries on"
+  },
+  "The server makes smaller copies of each video, so it can play on a slow connection.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "someone with no account can watch, and every smaller copy really plays"
+  },
+  "The game is made from the song itself, so the artist has nothing extra to do.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "The server counts every score from the player's own taps, so sending in a made-up score does nothing.": {
+    "type": "test",
+    "file": "tests/arena/rounds.test.js",
+    "name": "a claimed score is ignored"
+  },
+  "Every contest is free to enter.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "Search finds a song even when you spell it wrong.": {
+    "type": "test",
+    "file": "tests/media/browse.test.js",
+    "name": "search ranks title over artist over description, forgives typos and accents, and follows a rename"
+  },
+  "A person checks an artist's first video before the public can see it.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "nobody can see an artist's first video until a person approves it"
+  },
+  "A copyright report goes to a person, who can take the video down.": {
+    "type": "test",
+    "file": "tests/core/admin.test.js",
+    "name": "acting on a report takes the video down; dismissing leaves it"
+  },
+  "No contest can show a prize while prizes are switched off, which is how the site comes.": {
+    "type": "test",
+    "file": "tests/core/admin.test.js",
+    "name": "contests: made, edited, closed and cancelled"
+  },
+  "Nobody uses BlazeTV yet: we plan to open to the public once the first 10 artists have uploaded, so these numbers start at zero.": {
+    "type": "plan",
+    "whileZero": "total.views"
+  },
+  "Artists with a video up: {{total.artists}}": {
+    "type": "number",
+    "key": "total.artists"
+  },
+  "People who watched this week: {{week.viewers}}": {
+    "type": "number",
+    "key": "week.viewers"
+  },
+  "People who played this week: {{week.players}}": {
+    "type": "number",
+    "key": "week.players"
+  },
+  "Tip links opened so far: {{total.tipClicks}}": {
+    "type": "number",
+    "key": "total.tipClicks"
+  },
+  "They come from the site's own public numbers, which leave out staff and test accounts.": {
+    "type": "test",
+    "file": "tests/core/numbers.test.js",
+    "name": "people are counted once, and staff and test accounts never"
+  },
+  "We plan to earn from sponsors, who would pay to put their name on a free contest.": {
+    "type": "plan"
+  },
+  "We plan never to take a share of tips, charge people to enter, or sell coins or tokens.": {
+    "type": "plan"
+  },
+  "We are raising $1.5 million in a seed round.": {
+    "type": "plan"
+  },
+  "We plan to spend it on bringing in artists, on people to run and check the site, and on getting it in front of fans.": {
+    "type": "plan"
+  },
+  "We plan to show 90 days of public numbers first: how many people play each week, how many come back, and how many open a tip link.": {
+    "type": "plan"
+  },
+  "We ask you to judge us on those, not on a forecast.": {
+    "type": "plan"
+  },
+  "We hope artists will bring their fans, but we plan to find out with 10 of them before spending much.": {
+    "type": "plan"
+  },
+  "We plan to get a lawyer's written yes before any contest has a prize.": {
+    "type": "plan"
+  },
+  "We plan to have a person check the top of a contest before anyone wins, because no game can catch every program that plays like a human.": {
+    "type": "plan"
+  },
+  "Most of the code was written by an AI coding assistant, and all of it is public.": {
+    "type": "source",
+    "url": "https://github.com/drosser895-eng/setlist-sleuth/commits",
+    "checked": "2026-12-28",
+    "says": "The project's public commit history: the commits that make up BlazeTV carry a Co-Authored-By line for an AI coding assistant."
+  },
+  "We ask you to try it on your phone before you talk to us.": {
+    "type": "plan"
+  },
+  "BlazeTV: music videos you can play": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "Independent artists post their music videos here.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "nobody can see an artist's first video until a person approves it"
+  },
+  "You tap along to the song, and your best score goes on the board.": {
+    "type": "test",
+    "file": "tests/arena/rounds.test.js",
+    "name": "boards keep the best round of each person; ties go to whoever was first; staff, test and banned accounts stay off"
+  },
+  "If you like the artist, you tip them on their own page and BlazeTV takes nothing.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "a tip goes straight to the artist's own page, with nothing of ours in between"
+  },
+  "We are raising $50,000 to open BlazeTV to the public.": {
+    "type": "plan"
+  },
+  "If we reach $250,000, we plan to bring in more artists and run more free contests.": {
+    "type": "plan"
+  },
+  "You can watch without an account.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "someone with no account can watch, and every smaller copy really plays"
+  },
+  "You can try the game without an account too.": {
+    "type": "test",
+    "file": "tests/arena/rounds.test.js",
+    "name": "guests can practise, are never ranked, and hear where they would stand"
+  },
+  "Your taps are scored on our server, so nobody gets on the board by sending in a made-up score.": {
+    "type": "test",
+    "file": "tests/arena/rounds.test.js",
+    "name": "a claimed score is ignored"
+  },
+  "Entering a contest costs nothing.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "Artists can upload a video, and the game for it is made from the song.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "Videos up: {{total.videos}}": {
+    "type": "number",
+    "key": "total.videos"
+  },
+  "People who have played: {{total.players}}": {
+    "type": "number",
+    "key": "total.players"
+  },
+  "Tip links opened: {{total.tipClicks}}": {
+    "type": "number",
+    "key": "total.tipClicks"
+  },
+  "We plan to pay for the servers that store and play the videos.": {
+    "type": "plan"
+  },
+  "We plan to pay a lawyer to check the contest rules, the terms and the privacy page.": {
+    "type": "plan"
+  },
+  "We plan to pay for time to help the first artists film, upload and share.": {
+    "type": "plan"
+  },
+  "We plan to run free contests, with prizes only once the lawyer has said yes.": {
+    "type": "plan"
+  },
+  "For $25, we plan to give you an early backer look to use in the Arena.": {
+    "type": "plan"
+  },
+  "For $100, we plan to give you the look and put your name on a thank-you page.": {
+    "type": "plan"
+  },
+  "For $1,000, we plan to run a free contest on a song you choose from an artist who agrees, with your name on it.": {
+    "type": "plan"
+  },
+  "We plan never to sell credits, tokens or a better chance of winning, and no reward here has a cash value.": {
+    "type": "plan"
+  },
+  "We hope 10 artists will join and bring their fans, and we plan to tell backers every month how that is going.": {
+    "type": "plan"
+  },
+  "We plan to post the public numbers with every update, even when they are bad.": {
+    "type": "plan"
+  },
+  "We want to be clear that rewards could be late, because this is a small project.": {
+    "type": "plan"
+  },
+  "We ask artists to upload only music they made or have the right to use.": {
+    "type": "plan"
+  },
+  "We plan to keep a person in charge of what goes on the site.": {
+    "type": "plan"
+  },
+  "Hi [first name], I would like you to be one of the first 10 artists on BlazeTV.": {
+    "type": "plan"
+  },
+  "It's a site for music videos where fans can tap along to your song like a game.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "The game is made from your song, so you have nothing extra to do.": {
+    "type": "test",
+    "file": "tests/security/journey.test.js",
+    "name": "the game is made from the song by itself, and a fan who paid nothing gets on the contest board"
+  },
+  "Tips go to your own page, such as Ko-fi, PayPal or Cash App, and BlazeTV takes nothing.": {
+    "type": "test",
+    "file": "tests/core/artists-tips.test.js",
+    "name": "a tip click counts once per person, artist and day, then goes to the stored link"
+  },
+  "I plan to open it to the public after the first 10 artists are on, so I can't promise you an audience yet.": {
+    "type": "plan"
+  },
+  "You can delete your video and our copy of the file goes too, but if a contest on it is running, that has to finish first.": {
+    "type": "test",
+    "file": "tests/media/upload.test.js",
+    "name": "delete removes the files; a video in an open contest has to wait"
+  },
+  "Most of the code was written by an AI coding assistant, and I would like you to know that before you decide.": {
+    "type": "source",
+    "url": "https://github.com/drosser895-eng/setlist-sleuth/commits",
+    "checked": "2026-12-28",
+    "says": "The project's public commit history: the commits that make up BlazeTV carry a Co-Authored-By line for an AI coding assistant."
+  },
+  "I ask for one finished video that is all yours, and a few minutes to tell me what was confusing.": {
+    "type": "plan"
+  }
+}

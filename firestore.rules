@@ -1,40 +1,84 @@
 rules_version = '2';
+
+// Rules for the old Firebase project, which is still online. BlazeTV itself no longer uses Firebase.
+// Rules are OR-ed: one broad "match" cancels every careful one, so there must never be a catch-all allow here.
+// Anything not named below is refused. Servers using the Admin SDK skip these rules.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Isopods collection (Legacy/Reference)
-    match /isopods/{isopod} {
-      allow read: if true;
-      allow write: if request.auth != null;
+
+    function signedIn() { return request.auth != null; }
+    function text(d, key, max) { return !(key in d) || (d[key] is string && d[key].size() <= max); }
+    function webLink(d, key) {
+      return !(key in d) || (d[key] is string && d[key].size() <= 500 && d[key].matches('https://.+'));
     }
-    
-    // User profiles
+
+    // Profiles hold email addresses, so only their owner can read them.
     match /users/{userId} {
-      allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      function isMe() { return signedIn() && request.auth.uid == userId; }
+      // Roles, verification, balances and anything else a person must not give themself are simply not on this list.
+      function mayEdit() { return ['displayName', 'bio', 'photoURL', 'email', 'payment_links']; }
+      function goodLinks(d) {
+        return !('payment_links' in d) || (
+          d.payment_links is map
+          && d.payment_links.keys().hasOnly(['paypal', 'kofi', 'patreon', 'cashapp', 'venmo'])
+          && webLink(d.payment_links, 'paypal') && webLink(d.payment_links, 'kofi')
+          && webLink(d.payment_links, 'patreon') && webLink(d.payment_links, 'cashapp')
+          && webLink(d.payment_links, 'venmo'));
+      }
+      function goodProfile(d) {
+        return text(d, 'displayName', 80) && text(d, 'bio', 1000) && webLink(d, 'photoURL') && goodLinks(d)
+          && (!('email' in d) || d.email == request.auth.token.email);
+      }
+
+      allow get, delete: if isMe();
+      allow create: if isMe()
+        && request.resource.data.keys().hasOnly(mayEdit())
+        && goodProfile(request.resource.data);
+      allow update: if isMe()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(mayEdit())
+        && goodProfile(request.resource.data);
     }
-    
-    // Video/Content discovery (BlazeTV)
+
     match /videos/{videoId} {
-      // Public Read Access for Discovery Feed
+      function mayEdit() { return ['title', 'description', 'genre', 'thumbnail_url', 'hls_url']; }
+      function goodVideo(d) {
+        return text(d, 'title', 200) && text(d, 'description', 5000) && text(d, 'genre', 40)
+          && webLink(d, 'thumbnail_url') && webLink(d, 'hls_url');
+      }
+
       allow read: if true;
-      // Write Access only for Authenticated Users (Creators)
-      allow write: if request.auth != null;
+      allow create: if signedIn()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(mayEdit().concat(['owner']))
+        && goodVideo(request.resource.data);
+      // "owner" and "owner_verified" are not editable, so a video can't be handed over or self-verified.
+      allow update: if signedIn()
+        && resource.data.owner == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(mayEdit())
+        && goodVideo(request.resource.data);
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
     }
-    
+
     match /tracks/{trackId} {
       allow read: if true;
-      allow write: if request.auth != null;
     }
-    
-    // Analytics & Watch Events
+
+    // Written once by the viewer, for themself, about a real video, and never readable from a browser.
     match /watch_events/{eventId} {
-      allow create: if true; 
-      allow read: if request.auth != null;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['user_id', 'video_id', 'event_type', 'watched_seconds', 'created_at'])
+        && request.resource.data.keys().hasAll(['user_id', 'video_id', 'event_type', 'watched_seconds', 'created_at'])
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.video_id is string
+        && request.resource.data.video_id.matches('[A-Za-z0-9_-]{1,128}')
+        && exists(/databases/$(database)/documents/videos/$(request.resource.data.video_id))
+        && request.resource.data.event_type in ['play_start', 'progress', 'complete']
+        && request.resource.data.watched_seconds is int
+        && request.resource.data.watched_seconds >= 0
+        && request.resource.data.watched_seconds <= 21600
+        && request.resource.data.created_at == request.time;
     }
-    
-    // Default fallback
-    match /{document=**} {
-      allow read, write: if request.auth != null;
-    }
+
+    // scores, tips, proofs, payouts and everything else: no rule, so no browser can read or write them.
   }
 }

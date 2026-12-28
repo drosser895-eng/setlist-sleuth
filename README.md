@@ -1,70 +1,129 @@
-# Getting Started with Create React App
+# BlazeTV
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A home for music videos by independent artists. People watch for free, tap along to the song in the Arena, and tip the artist on the artist's own page. BlazeTV takes nothing from tips, charges nothing to enter a contest, and shows its real numbers in public.
 
-## Available Scripts
+It is one Node server, one Postgres database and one folder of video files. How it fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-In the project directory, you can run:
+## Run it
 
-### `npm start`
+With [Docker](https://docs.docker.com/get-docker/):
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+```
+git clone https://github.com/drosser895-eng/setlist-sleuth.git blazetv
+cd blazetv
+docker compose up --build
+```
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+Then open http://localhost:8080.
 
-### `npm test`
+Without Docker you need Node 22, Postgres 16 and ffmpeg:
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+```
+npm ci
+createdb blaze_dev
+DATABASE_URL=postgres://localhost/blaze_dev npm run dev
+```
 
-### `npm run build`
+Then open http://localhost:5173. The pages reload as you change the code.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Settings
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+Copy `.env.example` to `.env`. It says what each setting does. Only `DATABASE_URL` is needed on your own computer. A live site also needs `PUBLIC_URL`, a `MEDIA_DIR` on a disk that is kept, and `TRUST_PROXY`. Never put `.env` in git.
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+`npm start` reads settings from the environment, not from `.env`. To use the file: `node --env-file=.env server/index.js`.
 
-### `npm run eject`
+## Make the first admin
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+Sign up on the site like anyone else, then run this with your handle:
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+```
+docker compose exec web node scripts/make-admin.js yourhandle
+```
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+Without Docker: `DATABASE_URL=... npm run make-admin -- yourhandle`. On Render, open the server's Shell and run `node scripts/make-admin.js yourhandle`.
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+Admins see a queue of first videos to check, reports, and rounds that look unfair. Admins and test accounts are never counted in the public numbers.
 
-## Learn More
+## Put it online
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+**On Render:** [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/drosser895-eng/setlist-sleuth)
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+The button reads `render.yaml` from the main branch, so merge this code first. It makes the server, the disk and the database. It was written from Render's public documentation and has not been run on Render yet.
 
-### Code Splitting
+**On your own server with Docker:** put `PUBLIC_URL`, `DB_PASSWORD` and `TRUST_PROXY` in `.env`, run `docker compose up --build --detach`, and put a web server with https, such as Caddy, in front of port 8080.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+**On your own server without Docker:** fill in `.env`, including `TEST_DATABASE_URL` and `RESTART_COMMAND`, install what the tests need (see [Check it](#check-it)), then run:
 
-### Analyzing the Bundle Size
+```
+scripts/deploy.sh
+```
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+It checks the settings, installs, builds, runs every test, updates the database, starts the new version on a spare port, loads real pages from it, and only then restarts the live site and checks that too. If anything fails it stops, names the step and exits with an error, and the site that was running stays up. If it fails at "restart" or "live check", the new version is already in place: go back to the last good version in git and run it again.
 
-### Making a Progressive Web App
+Run one copy of the server only. The limits on sign-in tries are kept in its memory, and the videos are on its disk.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+To keep the server running, and to give `RESTART_COMMAND` something to restart, save this as `/etc/systemd/system/blazetv.service`, change the three paths and the user, and run `sudo systemctl enable --now blazetv`:
 
-### Advanced Configuration
+```
+[Unit]
+After=network-online.target postgresql.service
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+[Service]
+User=blazetv
+WorkingDirectory=/srv/blazetv
+EnvironmentFile=/srv/blazetv/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server/index.js
+Restart=always
 
-### Deployment
+[Install]
+WantedBy=multi-user.target
+```
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
+### Behind a proxy
 
-### `npm run build` fails to minify
+`TRUST_PROXY` is how many proxies sit between visitors and the server. If it is too low, everyone shares one limit on sign-in tries. If it is too high, people can dodge the limit. Check it after the first deploy: enter a wrong password over and over on your phone until the site says to wait, then try to sign in from a different network. If that is blocked too, raise `TRUST_PROXY` by one.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+## Back up and restore
+
+```
+docker compose run --rm tools scripts/backup.sh /backups
+```
+
+This saves the database and every video into a new folder inside `backups/`. The site can stay up. Copy that folder to another machine: it holds people's email addresses, so keep it private. Do this every day once real artists are on the site.
+
+To put a backup back, stop the site first:
+
+```
+docker compose stop web
+docker compose run --rm tools scripts/restore.sh /backups/blazetv-20270101T000000Z --replace
+docker compose start web
+```
+
+`--replace` deletes what is there now. Without it, the script only fills an empty database and an empty folder.
+
+Without Docker: `DATABASE_URL=... MEDIA_DIR=... scripts/backup.sh`, and the same for `restore.sh`.
+
+## Check it
+
+```
+npm test               # every test, on a real server and a real database
+npm run check:pitch    # every sentence of the pitch still has its proof
+```
+
+The tests need Postgres, ffmpeg and a browser for the phone and laptop tests: `npm install -g playwright` and then `playwright install --with-deps chromium`. They make their own empty databases and delete them again. Set `TEST_DATABASE_URL` if yours is not at `postgres://blaze:blaze@localhost:5432/blaze_dev`. The rules of the old Firebase database have their own test in `tests/security/firestore`.
+
+## Where things live
+
+| Folder | What is in it |
+|---|---|
+| `src/`, `index.html`, `public/` | The web app |
+| `server/` | The server: routes, video conversion, the Arena, admin |
+| `shared/arena/` | Scoring rules used by both the phone and the server |
+| `db/migrations/` | The database, one file per change, applied at start-up |
+| `scripts/` | Deploy, back up, restore, make an admin, check the pitch |
+| `tests/` | The tests |
+| `docs/pitch/` | The one-pager, the crowdfund page, the artist invitation, and the proof for each sentence |
+| `docs/FOUNDER_TODO.md` | What only the founder can do |
+| `docs/withdrawn/` | Old documents that were not true. Do not send them to anyone. |
+| `firestore.rules`, `firebase.json` | Locks for the old Firebase database. BlazeTV does not use Firebase. |

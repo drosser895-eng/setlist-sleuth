@@ -1,34 +1,72 @@
-name: CI - Build, Test & Proofs
-on: [push, pull_request, workflow_dispatch]
+name: Checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: blaze
+          POSTGRES_PASSWORD: blaze
+          POSTGRES_DB: blaze_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U blaze -d blaze_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://blaze:blaze@localhost:5432/blaze_dev
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 18
-          cache: 'npm'
-      - name: Install dependencies
-        run: npm install
-      - name: Run tests
-        run: npm test -- --watchAll=false
-      - name: Build UI
+          node-version: 22
+          cache: npm
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install a browser for the phone and laptop tests
+        run: npm install --global playwright@1.63.0 && playwright install --with-deps chromium
+      - name: Install packages
+        run: npm ci
+      - name: Build the web app
         run: npm run build
-      - name: Generate Proofs
+      - name: Run the tests
+        run: npm test
+      - name: Check every sentence of the pitch
+        run: npm run check:pitch
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start everything with one command
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Load the site
         run: |
-          mkdir -p scores
-          # Ensure at least one canonical file exists for CI smoke test
-          if [ ! "$(ls -A scores/*.canonical.json 2>/dev/null)" ]; then
-            echo '{"artist": "CI-Test", "score": 100}' > scores/ci-sample.canonical.json
-          fi
-          node scripts/generate_proofs.js ./scores ./scores/proofs.json
-      - name: Smoke Test - Verify Proofs
-        run: |
-          TEST_FILE=$(ls scores/*.canonical.json | head -n 1)
-          node scripts/verify_score_client.js "$TEST_FILE" ./scores/proofs.json
-      - name: Upload Proofs Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: proofs
-          path: ./scores/proofs.json
+          curl -fsS http://localhost:8080/healthz | grep -x '{"ok":true}'
+          curl -fsS http://localhost:8080/ | grep 'id="root"'
+          curl -fsS http://localhost:8080/api/numbers | grep '"total"'
+      - name: The app does not run as root
+        run: test "$(docker compose exec -T web stat -c %U /proc/1)" = node
+      - name: Back up
+        run: docker compose run --rm tools scripts/backup.sh /backups
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs

@@ -1,0 +1,42 @@
+# One-click hosting on Render (render.com): one server with a disk for videos, and one Postgres database.
+# Written from Render's public Blueprint reference, read on 28 December 2026. It has not been run on Render yet.
+services:
+  - type: web
+    name: blazetv
+    runtime: docker
+    plan: 1c-2g                 # 1 processor, 2 GB. Converting video needs the memory; the smallest plan is too small.
+    region: oregon
+    healthCheckPath: /healthz
+    disk:                       # A service with a disk runs as one copy, which is what BlazeTV expects.
+      name: media
+      mountPath: /media
+      sizeGB: 20
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: blazetv-db
+          property: connectionString
+      - key: MEDIA_DIR
+        value: /media
+      - key: TRUST_PROXY        # See "Behind a proxy" in README.md and check it after the first deploy.
+        value: "1"
+      - key: TRANSCODE_THREADS
+        value: "1"
+      - key: ARENA_PRIZES_APPROVED
+        value: "false"
+      # Render asks for these when you press the button. You can leave them empty and fill them in later.
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: SMTP_URL
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # PUBLIC_URL is not needed until you have your own domain: the container uses the address Render gives it.
+
+databases:
+  - name: blazetv-db
+    databaseName: blazetv
+    plan: 0.1c-256mb
+    region: oregon
+    postgresMajorVersion: "16"
+    ipAllowList: []             # only the server above can reach it

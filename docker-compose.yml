@@ -1,0 +1,59 @@
+# One command: docker compose up --build    then open http://localhost:8080
+# To run it for real people, put your settings in .env (copy .env.example) and set DB_PASSWORD before the first start.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: blaze
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-blaze}
+      POSTGRES_DB: blazetv
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blaze -d blazetv"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://blaze:${DB_PASSWORD:-blaze}@db:5432/blazetv
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-8080}}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
+      MAX_VIDEO_MINUTES: ${MAX_VIDEO_MINUTES:-15}
+      ARENA_PRIZES_APPROVED: ${ARENA_PRIZES_APPROVED:-false}
+    volumes:
+      - media:/media
+    restart: unless-stopped
+
+  # Back up:  docker compose run --rm tools scripts/backup.sh /backups
+  tools:
+    image: postgres:16
+    profiles: ["tools"]
+    working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://blaze:${DB_PASSWORD:-blaze}@db:5432/blazetv
+      MEDIA_DIR: /media
+    volumes:
+      - media:/media
+      - ./scripts:/app/scripts:ro
+      - ./backups:/backups
+    entrypoint: ["bash"]
+
+volumes:
+  database:
+  media:
