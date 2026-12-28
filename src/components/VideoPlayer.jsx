@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState } from 'react';
+import './VideoPlayer.css';
+
+const shortSide = (level) => Math.min(level.width, level.height);
+const STOPPED = 'The video stopped loading. Check your connection, then try again.';
+// Before someone presses play we load only the first few seconds, to save their data.
+const WAITING_BUFFER = { maxBufferLength: 4, maxBufferSize: 0 }, PLAYING_BUFFER = { maxBufferLength: 30, maxBufferSize: 60_000_000 };
+const GONE = "This video can't be played any more. It may have been taken down.";
+
+/**
+ * Plays one video. iPhones play the stream themselves; every other browser uses hls.js, loaded only here.
+ * onPlayedSeconds(total) counts seconds really played: jumping ahead or pausing adds nothing.
+ */
+export default function VideoPlayer({ video, autoPlay = false, muted = false, onPlayedSeconds }) {
+  const element = useRef(null), hls = useRef(null), resumeAt = useRef(null), played = useRef({ total: 0, last: 0 });
+  const report = useRef(onPlayedSeconds);
+  report.current = onPlayedSeconds;
+  const [attempt, setAttempt] = useState(0);
+  const [qualities, setQualities] = useState([]);
+  const [quality, setQuality] = useState('auto');
+  const [showing, setShowing] = useState(null);                 // what Auto has picked
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState(null);
+  const { streamUrl } = video;
+
+  useEffect(() => { played.current = { total: 0, last: 0 }; resumeAt.current = null; setQuality('auto'); }, [video.id]);
+
+  useEffect(() => {
+    if (!streamUrl) return;
+    const el = element.current;
+    let left = false;
+    const place = resumeAt.current;
+    setError(null); setShowing(null);
+    const start = () => { if (place ? place.playing : autoPlay) el.play().catch(() => {}); };   // a browser may want a tap first
+
+    if (!window.MediaSource && el.canPlayType('application/vnd.apple.mpegurl')) {
+      setQualities(video.qualities);
+      el.src = streamUrl;
+      if (place) el.addEventListener('loadedmetadata', () => { el.currentTime = place.time; }, { once: true });
+      start();
+    } else {
+      import('hls.js/light').then(({ default: Hls }) => {
+        if (left) return;
+        if (!Hls.isSupported()) return setError("This browser can't play our videos. Update it, or open this page in Chrome, Safari or Firefox.");
+        const player = new Hls({ capLevelToPlayerSize: true, startPosition: place?.time ?? -1, ...(el.paused ? WAITING_BUFFER : PLAYING_BUFFER) });
+        hls.current = player;
+        let repaired = false;
+        player.on(Hls.Events.MANIFEST_PARSED, () => { setQualities(player.levels.map(shortSide)); start(); });
+        player.on(Hls.Events.LEVEL_SWITCHED, (_e, { level }) => setShowing(shortSide(player.levels[level])));
+        player.on(Hls.Events.ERROR, (_e, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !repaired) { repaired = true; return player.recoverMediaError(); }
+          stop(data.response?.code === 404 ? GONE : STOPPED);
+        });
+        player.loadSource(streamUrl);
+        player.attachMedia(el);
+      }, () => { if (!left) stop(STOPPED); });
+    }
+    return () => { left = true; hls.current?.destroy(); hls.current = null; el.removeAttribute('src'); el.load(); };
+  }, [streamUrl, attempt]);
+
+  // Back online after an error: carry on without being asked.
+  useEffect(() => {
+    if (error !== STOPPED) return;
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [error]);
+
+  function keepPlace(playing) { resumeAt.current = { time: element.current.currentTime, playing }; }
+  function stop(message) { keepPlace(!element.current.paused); setWaiting(false); setError(message); }
+  function retry() { resumeAt.current = { time: resumeAt.current?.time ?? 0, playing: true }; setQuality('auto'); setAttempt((n) => n + 1); }
+
+  function choose(value) {
+    setQuality(value);
+    if (hls.current) {
+      hls.current.nextLevel = value === 'auto' ? -1 : hls.current.levels.findIndex((l) => shortSide(l) === Number(value));
+      return;
+    }
+    const el = element.current, wasPlaying = !el.paused, time = el.currentTime;
+    el.src = value === 'auto' ? streamUrl : streamUrl.replace('master.m3u8', `${value}/index.m3u8`);
+    el.addEventListener('loadedmetadata', () => { el.currentTime = time; if (wasPlaying) el.play().catch(() => {}); }, { once: true });
+    el.load();
+  }
+
+  function onTime() {
+    const p = played.current, now = element.current.currentTime, step = now - p.last;
+    p.last = now;
+    if (element.current.seeking || step <= 0 || step > 2) return;
+    p.total += step;
+    report.current?.(p.total);
+  }
+
+  return (
+    <div className="btv-player" aria-busy={waiting || undefined}>
+      <video ref={element} className="btv-player-video" poster={video.posterUrl ?? undefined} aria-label={`${video.title} by ${video.artist.displayName}`}
+        controls={!error} playsInline muted={muted} preload="metadata"
+        onPlay={() => { if (hls.current) Object.assign(hls.current.config, PLAYING_BUFFER); }}
+        onTimeUpdate={onTime} onSeeking={() => { played.current.last = element.current.currentTime; }}
+        onWaiting={() => setWaiting(true)} onPlaying={() => setWaiting(false)} onCanPlay={() => setWaiting(false)} onPause={() => setWaiting(false)}
+        onError={() => { if (!hls.current && element.current.currentSrc) stop(STOPPED); }} />
+      {waiting && !error && <span className="btv-player-wait" role="status"><span className="btv-player-hidden">Loading</span></span>}
+      {!error && qualities.length > 1 && (
+        <label className="btv-player-quality"><span className="btv-player-hidden">Picture quality</span>
+          <select value={quality} onChange={(e) => choose(e.target.value)}>
+            <option value="auto">{quality === 'auto' && showing ? `Auto (${showing})` : 'Auto'}</option>
+            {[...qualities].sort((a, b) => a - b).map((q) => <option key={q} value={q}>{q}</option>)}
+          </select>
+        </label>
+      )}
+      {(error || !streamUrl) && (
+        <div className="btv-player-error" role="alert">
+          <p>{error ?? "This video isn't ready to play yet. Come back in a few minutes."}</p>
+          {error && <button type="button" onClick={retry}>Try again</button>}
+        </div>
+      )}
+    </div>
+  );
+}

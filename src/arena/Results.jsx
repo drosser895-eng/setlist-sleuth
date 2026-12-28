@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LOOKS } from '../../shared/arena/looks.js';
 
 const number = (n) => new Intl.NumberFormat('en-US').format(n);
+const TOO_MANY_TAPS = 'Extra taps took your points away. Tap only when a record hits the line.';
 const OFF_BEAT_MS = 25;               // closer than this, a fix would change nothing you can feel
 
 function headline({ accuracy, maxCombo, missed, stray }) {
@@ -18,6 +19,7 @@ export default function Results({ answer, offBeat, video, contestId, user, onAga
   const top = useRef(null), [fixed, setFixed] = useState(false);
   useEffect(() => { top.current.focus({ preventScroll: true }); }, []);
   const place = contestId ? 'in this contest' : 'on this song', late = offBeat > 0;
+  const steady = Math.abs(offBeat ?? 0) >= OFF_BEAT_MS && r.stray * 4 < r.perfect + r.great + r.good;       // drumming says nothing about timing
   const lost = !fixed && offBeat === null && r.missed > 8 && r.stray > 8;             // tapping a lot but never on a note
   const spent = contestId && triesLeft === 0;
 
@@ -29,8 +31,8 @@ export default function Results({ answer, offBeat, video, contestId, user, onAga
 
       {underReview && <p className="arena-strip">Your timing was so steady that a person will check this round before it goes on the board. You don't need to do anything.</p>}
       {ranked && <p className="arena-strip"><b>Number {number(rank)}</b> {place}{best > r.score ? `, with your best of ${number(best)}` : ''}</p>}
-      {user && !ranked && !underReview && <p className="arena-strip">{r.score === 0 ? "A round needs at least one hit to go on the board." : contestId ? "This round isn't on the contest board, but it was fun." : "This account doesn't show on public boards."}</p>}
-      {!user && <p className="arena-strip">{wouldRank ? <><b>That would be number {number(wouldRank)}</b> on this song. Sign up and your next round counts.</> : 'This was practice. Sign up and your next round counts.'}</p>}
+      {user && !ranked && !underReview && <p className="arena-strip">{r.score === 0 ? (r.maxCombo > 0 ? TOO_MANY_TAPS : 'A round needs at least one hit to go on the board.') : contestId ? "This round isn't on the contest board, but it was fun." : "This account doesn't show on public boards."}</p>}
+      {!user && <p className="arena-strip">{r.score === 0 && r.maxCombo > 0 ? TOO_MANY_TAPS : wouldRank ? <><b>That would be number {number(wouldRank)}</b> on this song. Sign up and your next round counts.</> : 'This was practice. Sign up and your next round counts.'}</p>}
       {newLooks.map((id) => <p key={id} className="arena-strip arena-new"><b>You opened the {LOOKS.find((l) => l.id === id)?.name} look.</b> Pick it in your studio, under Arena looks.</p>)}
 
       <dl className="arena-facts">
@@ -47,7 +49,7 @@ export default function Results({ answer, offBeat, video, contestId, user, onAga
         </div>
       </div>
 
-      {(fixed || Math.abs(offBeat ?? 0) >= OFF_BEAT_MS) && (
+      {(fixed || steady) && (
         <div className="arena-tip" role="status">
           {fixed ? <p>Done. The notes now fit your taps.</p> : <><p>You tap a little {late ? 'late' : 'early'} every time. That can be the sound on this device, not you.</p><button type="button" onClick={() => { onFixTiming(); setFixed(true); }}>Fit the notes to me</button></>}
         </div>

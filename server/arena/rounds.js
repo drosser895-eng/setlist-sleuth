@@ -87,12 +87,12 @@ async function triesNote(t, round, now) {
 }
 
 async function checkContest(t, { contestId, videoId, user, durationMs, now }) {
-  if (!user) throw signInNeeded('Sign in to enter the contest. You can practise the song without an account.');
+  if (!user) throw signInNeeded('Sign in to enter the contest. You can practice the song without an account.');
   const c = await t.one('select c.*, v.user_id as artist_id from contests c join videos v on v.id = c.video_id where c.id = $1', [contestId]);
   if (!c) throw notFound("We couldn't find that contest.");
   if (c.video_id !== videoId) throw badRequest('That song is not the one this contest is played on.', 'videoId');
   const state = contestState(c, now);
-  if (state === 'upcoming') throw conflict("This contest hasn't started yet. You can practise the song until it does.");
+  if (state === 'upcoming') throw conflict("This contest hasn't started yet. You can practice the song until it does.");
   if (state === 'cancelled') throw conflict('This contest was called off. You can still play the song for fun.');
   if (state === 'closed') throw conflict('This contest has ended. You can still play the song for fun.');
   if (c.artist_id === user.id) throw forbidden("This is your own song, so you can't enter its contest. You can still play it for fun.");

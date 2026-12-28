@@ -1,0 +1,16 @@
+.queue { margin-bottom: 44px; }
+.queue h2 { display: flex; align-items: center; gap: 12px; margin: 28px 0 14px; }
+.queue ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 22px; }
+.queue-item { display: grid; align-content: space-between; gap: 16px; padding: 16px; background: var(--soft); }
+.queue-item h3 { font-size: 1.6rem; overflow-wrap: anywhere; }
+.queue-item blockquote { margin: 0; padding: 10px 14px; background: var(--paper); }
+.queue-player { aspect-ratio: 16 / 9; background: var(--ink); overflow: hidden; }
+.queue-player button { position: relative; width: 100%; height: 100%; }
+.queue-player button img { width: 100%; height: 100%; object-fit: cover; }
+.queue-player button .btn { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); }
+.admin .lines { margin-top: 18px; }
+.lines li { display: grid; gap: 6px; padding: 16px 0; border-top: 2px solid var(--ink); }
+.lines h2 { font-size: 1.5rem; overflow-wrap: anywhere; }
+.admin .search-box { margin: 0 0 14px; }
+.two { display: grid; gap: 16px; }
+@media (min-width: 560px) { .two { grid-template-columns: 1fr 1fr; } }
