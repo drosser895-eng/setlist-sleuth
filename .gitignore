@@ -2,6 +2,7 @@ node_modules/
 /build/
 /coverage/
 /media/
+/backups/
 .env
 .env.*
 !.env.example

@@ -1,15 +1,15 @@
 /**
  * Playfield looks. They change colours only and have no cash value.
  * The first is free; the others open with a best ranked score.
- * lanes: one colour each for left, middle and right.
+ * lanes: one colour each for left, middle and right. glow: what lights up as the combo grows.
  */
 export const LOOKS = [
   { id: 'default', name: 'Night', minScore: 0,
-    palette: { top: '#0A0A0A', bottom: '#1C1C1C', lanes: ['#00FFFF', '#FF8C00', '#FF4F8B'], line: '#FFFFFF', text: '#FFFFFF', soft: '#B9C4C4', glow: '#00FFFF', perfect: '#00FFFF' } },
+    palette: { top: '#17120F', bottom: '#2B201A', lanes: ['#2BE3EE', '#FF8C00', '#FFB3C1'], line: '#FFFDF4', text: '#FFFDF4', soft: '#D9CFC0', glow: '#FFD21F' } },
   { id: 'silver', name: 'Silver', minScore: 6000,
-    palette: { top: '#1A1A1A', bottom: '#3A3D42', lanes: ['#FFFFFF', '#9FB4CC', '#DADADA'], line: '#FFFFFF', text: '#FFFFFF', soft: '#CCCCCC', glow: '#E6EEF7', perfect: '#FFFFFF' } },
+    palette: { top: '#1A1A1A', bottom: '#3A3D42', lanes: ['#FFFFFF', '#8FB2DB', '#C9C9C9'], line: '#FFFFFF', text: '#FFFFFF', soft: '#CCCCCC', glow: '#DCEBFF' } },
   { id: 'gold', name: 'Gold', minScore: 20000,
-    palette: { top: '#241D00', bottom: '#5A4700', lanes: ['#FFEA00', '#FF9F1C', '#FFF3B0'], line: '#FFF8DC', text: '#FFF8DC', soft: '#E8D48A', glow: '#FFD700', perfect: '#FFEF00' } },
+    palette: { top: '#241D00', bottom: '#5A4700', lanes: ['#FFE100', '#FF9A1F', '#FFF6C9'], line: '#FFF8DC', text: '#FFF8DC', soft: '#EBD9A0', glow: '#FFD700' } },
 ];
 
 /** Ids of every look this best score has opened, e.g. ['default','silver']. */

@@ -1,6 +1,60 @@
 import express from 'express';
+import { readCookies, visitorId } from '../lib/auth.js';
+import { badRequest, notFound } from '../lib/errors.js';
+import { rateLimit } from '../lib/ratelimit.js';
+import { PUBLIC_VIDEO_SQL, toVideo, videoSelect } from '../lib/shapes.js';
+import { isUuid, uuidParam } from '../lib/validate.js';
+import { contestBoard, getContest, listContests, placeInContest, placeOnVideo, videoBoard } from '../arena/contests.js';
+import { beatRound, createRound, finishRound, startRound, triesLeft } from '../arena/rounds.js';
 
-export default function routes(_ctx) {
+const NO_CONTEST = "We couldn't find that contest. It may be over.";
+const NO_ROUND = "We couldn't find that round. Start a new one.";
+
+export default function routes(ctx) {
+  const { db, clock } = ctx;
   const router = express.Router();
+  const now = () => new Date(clock.now());
+  const player = (req) => { const v = readCookies(req).btv_visitor; return { userId: req.user?.id ?? null, visitor: isUuid(v) ? v : null }; };
+  const viewer = (req) => ({ viewer: req.user?.id ?? null });
+
+  router.get('/arena', async (_req, res) => {
+    const [contests, playable] = await Promise.all([
+      listContests(ctx, now()),
+      db.many(`${videoSelect()} where v.allow_arena and v.arena_ready and ${PUBLIC_VIDEO_SQL} order by v.published_at desc limit 48`),
+    ]);
+    res.json({ contests, playable: playable.map(toVideo) });
+  });
+
+  router.get('/arena/contests/:id', async (req, res) => {
+    const id = uuidParam(req.params.id, NO_CONTEST), contest = await getContest(ctx, id, now());
+    if (!contest) throw notFound(NO_CONTEST);
+    const [board, me, left] = await Promise.all([
+      contestBoard(db, id, viewer(req)),
+      req.user ? placeInContest(db, id, req.user.id) : null,
+      req.user ? triesLeft(db, id, req.user.id, now()) : null,
+    ]);
+    res.json({ contest, board, me, triesLeft: left });
+  });
+
+  router.get('/arena/videos/:id/board', async (req, res) => {
+    const id = uuidParam(req.params.id);
+    if (!await db.one(`select 1 from videos v join users a on a.id = v.user_id where v.id = $1 and ${PUBLIC_VIDEO_SQL}`, [id])) throw notFound();
+    const [board, me] = await Promise.all([videoBoard(db, id, viewer(req)), req.user ? placeOnVideo(db, id, req.user.id) : null]);
+    res.json({ board, me });
+  });
+
+  const perMinute = rateLimit(ctx, { max: 60, windowMs: 60_000, message: 'That is a lot of rounds. Wait a minute and try again.' });
+  router.post('/arena/rounds', perMinute, async (req, res) => {
+    const { videoId, contestId = null } = req.body ?? {};
+    if (!isUuid(videoId)) throw badRequest('Pick a song to play.', 'videoId');
+    if (contestId !== null && !isUuid(contestId)) throw notFound(NO_CONTEST);
+    const visitor = await visitorId(ctx, req, res);
+    res.status(201).json(await createRound(ctx, { user: req.user, visitor, videoId: videoId.toLowerCase(), contestId: contestId?.toLowerCase() ?? null }));
+  });
+  for (const [step, run] of Object.entries({ start: startRound, beat: beatRound, finish: finishRound })) {
+    router.post(`/arena/rounds/:id/${step}`, async (req, res) => {
+      res.json(await run(ctx, uuidParam(req.params.id, NO_ROUND), player(req), req.body ?? {}));
+    });
+  }
   return router;
 }
