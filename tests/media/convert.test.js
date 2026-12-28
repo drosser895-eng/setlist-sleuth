@@ -133,6 +133,19 @@ test('the poster is a good frame, not the black one at the start', async (t) => 
   assert.ok(mean > 50 && mean < 220 && new Set(pixels).size > 40, `mean ${mean}`);
 });
 
+test('the poster has the right colours, and is there when the sound outlasts the picture', async (t) => {
+  const c = await s.user('painter', { trusted: true }), clip = await clips(t);
+  const red = ['-f', 'lavfi', '-i', 'color=0xC83232:s=1280x720:r=30:d=2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'];
+  const tags = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
+  for (const [name, seconds] of [['red.mp4', 2], ['long-song.mp4', 9]]) {
+    const v = await uploadAndConvert(s, c, await clip.make(name, ...red, ...tone(seconds), ...H264, ...tags));
+    assert.equal(v.status, 'live', `${name}: ${v.statusReason}`);
+    await fs.writeFile(clip.file('p.jpg'), (await c.get(v.posterUrl)).body);
+    const pixel = [...(await ffmpeg('-i', clip.file('p.jpg'), '-vf', 'crop=16:16,scale=1:1,format=rgb24', '-f', 'rawvideo', 'pipe:1'))];
+    [200, 50, 50].forEach((want, i) => assert.ok(Math.abs(pixel[i] - want) <= 8, `${name}: ${pixel}, not 200,50,50`));
+  }
+});
+
 test('files that are not a proper video fail once, with a reason that helps, and never open anything else', async (t) => {
   const c = await s.user(), clip = await clips(t);
   let called = 0;

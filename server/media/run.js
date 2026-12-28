@@ -6,7 +6,7 @@ export class BadFile extends Error {}
 /** The program hit our time limit. */
 export class TookTooLong extends Error {}
 
-const OUR_FAULT = /No space left on device|Cannot allocate memory|Permission denied|Read-only file system|Input\/output error|Too many open files|Resource temporarily unavailable/i;
+const OUR_FAULT = /No space left on device|Cannot allocate memory|Permission denied|Read-only file system|Input\/output error|Too many open files|Resource temporarily unavailable|No such filter|Unknown encoder|Option not found/i;
 const KEEP = 32 * 1024;
 
 /**

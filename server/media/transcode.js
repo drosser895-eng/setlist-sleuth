@@ -153,10 +153,15 @@ export async function makePoster({ source, dir, info, playlist, signal }) {
     if (score > bestScore) { bestScore = score; best = i; }
   }
   const size = sizeFor(info, Math.min(720, Math.floor(Math.min(info.width, info.height) / 2) * 2));
+  // A JPEG has its own colour rules (BT.601, full range), unlike the video.
   const shoot = (at) => convert(['-hide_banner', '-nostdin', '-v', 'error', '-y', '-threads', '2', '-ss', at.toFixed(3), ...hostileInput(source),
-    '-map', `0:${info.videoIndex}`, '-map_metadata', '-1', '-vf', picture(info, size), '-frames:v', '1', '-q:v', '3', '-f', 'mjpeg', path.join(dir, 'poster.tmp')],
+    '-map', `0:${info.videoIndex}`, '-map_metadata', '-1', '-vf', `${picture(info, size)},scale=in_color_matrix=bt709:in_range=tv:out_color_matrix=bt601:out_range=pc,format=yuv420p`,
+    '-color_range', 'pc', '-frames:v', '1', '-q:v', '3', '-f', 'mjpeg', path.join(dir, 'poster.tmp')],
   { signal, timeoutMs: 120_000 });
-  await shoot(best * every);
-  if (!(await fs.stat(path.join(dir, 'poster.tmp')).catch(() => null))?.size) await shoot(0);   // sound can run on after the last frame
-  await fs.rename(path.join(dir, 'poster.tmp'), path.join(dir, 'poster.jpg'));
+  // Sound can run on long after the last frame, as in a song over one still picture. Looking past that frame finds nothing.
+  const tmp = path.join(dir, 'poster.tmp'), at = Math.min(best * every, info.lastFrameMs / 1000);
+  // A frame that can't be read ends in an error or an empty file, depending on ffmpeg's version. Then the start will do.
+  const got = await shoot(at).then(async () => (await fs.stat(tmp)).size > 0, (e) => { if (e instanceof BadFile) return false; throw e; });
+  if (!got) await shoot(0);
+  await fs.rename(tmp, path.join(dir, 'poster.jpg'));
 }

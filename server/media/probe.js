@@ -72,7 +72,7 @@ export async function inspect(file, { maxDurationMs, signal }) {
 
   const startMs = Number(head.format?.start_time || 0) * 1000;
   const maxFrames = Math.ceil((maxDurationMs / 1000) * 60);
-  let frames = 0, first = Infinity, videoEnd = 0, end = 0, rest = '';
+  let frames = 0, first = Infinity, lastFrame = 0, videoEnd = 0, end = 0, rest = '';
   await ffprobe(['-of', 'csv=p=0', '-show_entries', 'packet=stream_index,pts_time,dts_time,duration_time'], (chunk) => {
     const lines = (rest + chunk).split('\n');
     rest = lines.pop();
@@ -85,7 +85,7 @@ export async function inspect(file, { maxDurationMs, signal }) {
       const at = parseFloat(Number.isNaN(parseFloat(pts)) ? dts : pts) * 1000 - startMs;
       if (Number.isNaN(at)) continue;
       const until = at + (parseFloat(duration) * 1000 || 0);
-      if (mine) { first = Math.min(first, at); videoEnd = Math.max(videoEnd, until); }
+      if (mine) { first = Math.min(first, at); lastFrame = Math.max(lastFrame, at); videoEnd = Math.max(videoEnd, until); }
       end = Math.max(end, until);
     }
   });
@@ -99,7 +99,7 @@ export async function inspect(file, { maxDurationMs, signal }) {
 
   const transfer = video.color_transfer;
   return {
-    durationMs: Math.round(end), width, height, codec: video.codec_name,
+    durationMs: Math.round(end), lastFrameMs: Math.floor(lastFrame), width, height, codec: video.codec_name,
     videoIndex: video.index, audioIndex: audio?.index ?? null,
     frameRate: pickFrameRate(frames > 1 && videoEnd > first ? (frames * 1000) / (videoEnd - first) : 10),
     interlaced: ['tt', 'bb', 'tb', 'bt'].includes(video.field_order),

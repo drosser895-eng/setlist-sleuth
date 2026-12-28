@@ -38,7 +38,11 @@ export async function startTestServer({ env = {}, clock, mailer } = {}) {
     async stop() {
       server.closeAllConnections(); await new Promise((ok) => server.close(ok));
       await db.close();
-      await admin.query(`drop database ${name} with (force)`); await admin.close();
+      for (let tries = 1; ; tries++) {            // Postgres's own clean-up process can hold a database for a moment
+        try { await admin.query(`drop database ${name} with (force)`); break; }
+        catch (err) { if (tries === 10) throw err; await new Promise((ok) => setTimeout(ok, 200)); }
+      }
+      await admin.close();
       await fs.rm(mediaDir, { recursive: true, force: true });
     },
   };
