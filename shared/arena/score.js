@@ -9,7 +9,21 @@ export const GREAT_MS = 90;
 export const GOOD_MS = 140;
 export const POINTS = { perfect: 100, great: 70, good: 40 };
 export const MAX_MULTIPLIER = 4;
+export const STRAY_COST = 20;             // so drumming on every lane doesn't pay
 const COMBO_STEP = 10;
+
+/** What two hands can do. The phone ignores taps beyond this and the server refuses them. */
+export const MIN_LANE_GAP_MS = 45;
+export const MAX_TAPS_PER_SECOND = 20;
+/** May a tap at t follow these earlier ones? inputs: [[tMs, lane]], sorted by time. */
+export function tapAllowed(inputs, t, lane) {
+  let recent = 0;
+  for (let i = inputs.length - 1; i >= 0 && t - inputs[i][0] < 1000; i--) {
+    if (inputs[i][1] === lane && t - inputs[i][0] < MIN_LANE_GAP_MS) return false;
+    if (++recent >= MAX_TAPS_PER_SECOND) return false;
+  }
+  return true;
+}
 
 /** Small seeded random generator (mulberry32) for demos and tests. Not for real rounds: it can be guessed. */
 export function rng(seed) {
@@ -72,7 +86,9 @@ export class Judge {
       return { grade, points, note: n };
     }
     this.stray++; this.combo = 0;
-    return { grade: 'stray', points: 0, note: null };
+    const points = -Math.min(STRAY_COST, this.score);
+    this.score += points;
+    return { grade: 'stray', points, note: null };
   }
   /** Ends the round: every note not hit is missed. */
   finish() {

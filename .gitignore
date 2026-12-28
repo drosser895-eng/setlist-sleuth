@@ -1,11 +1,11 @@
 node_modules/
-build/
-coverage/
-media/
+/build/
+/coverage/
+/media/
 .env
 .env.*
 !.env.example
 *.log
 .DS_Store
-scores/
-test-results/
+/scores/
+/test-results/

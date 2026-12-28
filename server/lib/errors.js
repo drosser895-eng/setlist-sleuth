@@ -19,7 +19,8 @@ export function errorHandler(err, req, res, _next) {
   }
   const status = err.status || err.statusCode;                       // body-parser errors
   if (status >= 400 && status < 500) {
-    return res.status(status).json({ error: { code: 'invalid', message: "We couldn't read that request." } });
+    const message = status === 413 ? 'That is too much to send at once. Make it shorter and try again.' : "We couldn't read that request. Reload the page and try again.";
+    return res.status(status).json({ error: { code: 'invalid', message } });
   }
   console.error(`${req.method} ${req.path}`, err);
   res.status(500).json({ error: { code: 'server', message: 'Something broke on our side. Try again.' } });

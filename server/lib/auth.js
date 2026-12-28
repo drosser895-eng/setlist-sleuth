@@ -33,24 +33,30 @@ export function readCookies(req) {
 }
 const cookieOptions = (config) => ({ httpOnly: true, sameSite: 'lax', secure: config.publicUrl.startsWith('https:'), path: '/' });
 
-export async function startSession({ db, config }, res, userId) {
-  const token = newToken();
-  await db.query(`insert into sessions(token_hash,user_id,expires_at) values ($1,$2, now() + make_interval(days => $3))`, [sha256(token), userId, SESSION_DAYS]);
+export async function startSession({ db, config, clock }, res, userId) {
+  const token = newToken(), now = clock.now();
+  await db.query('delete from sessions where user_id=$1 and expires_at<=$2', [userId, new Date(now)]);
+  await db.query('insert into sessions(token_hash,user_id,created_at,expires_at) values ($1,$2,$3,$4)',
+    [sha256(token), userId, new Date(now), new Date(now + SESSION_DAYS * 86400_000)]);
   res.cookie('btv_session', token, { ...cookieOptions(config), maxAge: SESSION_DAYS * 86400_000 });
 }
-export async function endSession({ db, config }, req, res) {
+/** Forgets the session this browser came in with, so signing in always starts a fresh one. */
+export async function dropSession({ db }, req) {
   const token = readCookies(req).btv_session;
   if (token) await db.query('delete from sessions where token_hash=$1', [sha256(token)]);
-  res.clearCookie('btv_session', cookieOptions(config));
+}
+export async function endSession(ctx, req, res) {
+  await dropSession(ctx, req);
+  res.clearCookie('btv_session', cookieOptions(ctx.config));
 }
 
 /** Sets req.user (or null) from the session cookie on every API and media request. */
-export const loadUser = ({ db }) => async (req, _res, next) => {
+export const loadUser = ({ db, clock }) => async (req, _res, next) => {
   const token = readCookies(req).btv_session;
   req.user = token
     ? await db.one(`select u.id,u.email,u.handle,u.display_name,u.role,u.is_artist,u.trusted,u.is_test
         from sessions s join users u on u.id=s.user_id
-        where s.token_hash=$1 and s.expires_at>now() and u.banned_at is null`, [sha256(token)])
+        where s.token_hash=$1 and s.expires_at>$2 and u.banned_at is null`, [sha256(token), new Date(clock.now())])
     : null;
   next();
 };
