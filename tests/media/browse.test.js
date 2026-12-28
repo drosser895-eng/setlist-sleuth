@@ -88,6 +88,59 @@ test('a view needs 8 real seconds and counts once per visitor, video and day', a
   assert.equal((await a.get(`/api/videos/${id}`)).body.video.views, 3);
 });
 
+test('one address cannot stuff the count, but a full cafe still counts', async (t) => {
+  const real = await startTestServer({ env: { RATE_LIMITS: 'true', TRUST_PROXY: '1' }, clock: { now: () => now } }); t.after(() => real.stop());
+  const owner = await real.user(), id = await liveVideo(real, owner), others = await Promise.all(Array.from({ length: 12 }, () => liveVideo(real, owner)));
+  const from = (ip) => ({ 'x-forwarded-for': ip });
+  const views = async (v) => (await real.db.one('select count(*) as n from views where $1::uuid is null or video_id = $1', [v ?? null])).n;
+  /** n new visitors, each with their own cookie, all at one address. */
+  const crowd = async (n, video, ip) => {
+    const people = await Promise.all(Array.from({ length: n }, async () => { const c = real.client(); return { c, token: (await c.get(`/api/videos/${video}`, from(ip))).body.viewToken }; }));
+    now += 9000;
+    return Promise.all(people.map(({ c, token }) => c.post(`/api/videos/${video}/view`, { viewToken: token }, from(ip))));
+  };
+  assert.ok((await crowd(12, id, '10.0.0.1')).every((r) => r.status === 204));
+  assert.equal(await views(id), 12, 'twelve people in a cafe');
+  now += 3600_000; await crowd(100, id, '10.0.0.2');
+  assert.equal(await views(id), 12 + 15, 'a hundred at once from one address');
+  for (let i = 0; i < 4; i++) { now += 11 * 60_000; await crowd(30, id, '10.0.0.2'); }
+  assert.equal(await views(id), 12 + 20, 'and no more than 20 a day on one video');
+  assert.ok((await crowd(1, id, '10.0.0.3'))[0].status === 204); assert.equal(await views(id), 33, 'someone else is not held back');
+  for (let round = 0; round < 24; round++) { now += 11 * 60_000; await crowd(15, others[round % 12], '10.0.0.4'); }
+  assert.equal(await views(), 33 + 200, 'nor more than 200 a day over all videos');
+  // One person coming back does not use up the room for the others.
+  const c = real.client(), token = async () => (await c.get(`/api/videos/${id}`, from('10.0.0.5'))).body.viewToken;
+  now += 11 * 60_000;
+  for (let i = 0; i < 30; i++) { const viewToken = await token(); now += 9000; await c.post(`/api/videos/${id}/view`, { viewToken }, from('10.0.0.5')); }
+  await crowd(5, id, '10.0.0.5'); assert.equal(await views(id), 33 + 1 + 5);
+});
+
+test('the wrong kind of value anywhere is a clear 400, never a crash', async () => {
+  const c = await s.user(), id = await liveVideo(s, c);
+  const odd = [null, 5, true, [], ['a'], {}, { toString: 1 }, { toString: null, valueOf: null }, [[{ toString: 1 }]], '\u0000', '\ud800'];
+  const answer = async (r, what) => {
+    assert.ok(r.status < 500, `${what}: ${r.status}`);
+    if (r.status >= 400) assert.ok(r.body.error.message.length > 10, what);
+    return r.status;
+  };
+  for (const viewToken of odd) assert.equal(await answer(await c.post(`/api/videos/${id}/view`, { viewToken }), `view ${JSON.stringify(viewToken)}`), 400);
+  const fine = { title: 'A', description: '', genre: 'pop', rightsConfirmed: true, allowArena: true, sizeBytes: 5, filename: 'a.mp4' };
+  for (const value of odd) {
+    for (const field of Object.keys(fine)) {
+      await answer(await c.post('/api/videos', { ...fine, [field]: value }), `create ${field} ${JSON.stringify(value)}`);
+      await answer(await c.patch(`/api/videos/${id}`, { [field]: value }), `edit ${field} ${JSON.stringify(value)}`);
+    }
+    for (const [method, url] of [['POST', `/videos/${id}/view`], ['POST', '/videos'], ['PATCH', `/videos/${id}`], ['POST', `/videos/${id}/complete`], ['PUT', `/videos/${id}/file?offset=0`]]) {
+      await answer(await c.request(method, `/api${url}`, value), `${method} ${url} ${JSON.stringify(value)}`);
+    }
+  }
+  for (const q of ['q=a&q=b', 'q[]=a', 'q=%00', 'q=%ff', 'q=%27%5C', 'genre=pop&genre=rock', 'limit=x&offset=-9', 'limit=1&limit=2', 'sort=a&sort=b', `q=${'a%20'.repeat(500)}`, `q=${'a'.repeat(2000)}`]) {
+    await answer(await c.get(`/api/videos?${q}`), q);
+  }
+  for (const u of [`/api/videos/${id}/file?offset=0&offset=1`, `/api/videos/${id}/file?offset[a]=1`]) await answer(await c.put(u, Buffer.from('x')), u);
+  for (const u of ['/media/videos/%ff/x', `/media/videos/${id}/%ff`, `/media/videos/${id}/%00`]) await answer(await c.get(u), u);
+});
+
 test('the owner can edit, with the same checks as a new upload', async () => {
   const c = await s.user(), id = await liveVideo(s, c);
   const r = await c.patch(`/api/videos/${id}`, { title: ' New name ', genre: 'rock', allowArena: false });

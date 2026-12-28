@@ -7,9 +7,9 @@ import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import { requireUser, visitorId } from '../lib/auth.js';
 import { ApiError, badRequest, conflict, notFound } from '../lib/errors.js';
-import { rateLimit } from '../lib/ratelimit.js';
+import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
 import { ARTIST_COLUMNS_SQL, PUBLIC_VIDEO_SQL, VIDEO_COLUMNS_SQL, VIDEO_FROM_SQL, toArtist, toMyVideo, toVideo } from '../lib/shapes.js';
-import { integer, oneOf, pageParams, text, uuidParam } from '../lib/validate.js';
+import { bodyOf, integer, oneOf, pageParams, text, uuidParam } from '../lib/validate.js';
 import { deleteVideoFiles, sourcePath, videoDir } from '../media/storage.js';
 
 export const GENRES = ['hip-hop', 'r-and-b', 'pop', 'electronic', 'rock', 'latin', 'afrobeats', 'reggae', 'country', 'gospel', 'jazz', 'other'];
@@ -91,25 +91,44 @@ export default function routes(ctx) {
     const at = clock.now();
     return `${at}.${await sign(`${videoId}.${visitor}.${at}`)}`;
   }
+  /**
+   * Anyone can throw away the cookie and look like a new visitor, so new views are also capped by address: plenty for
+   * a home or a cafe, useless for stuffing the count. Addresses stay in memory and are never written down.
+   */
+  const DAY = 24 * 3600_000;
+  const caps = [
+    { limiter: createLimiter(ctx, { max: 15, windowMs: 60_000 }), key: (address) => address },
+    { limiter: createLimiter(ctx, { max: 200, windowMs: DAY }), key: (address) => address },
+    { limiter: createLimiter(ctx, { max: 20, windowMs: DAY }), key: (address, id) => `${address} ${id}` },
+  ];
+  async function countView(address, id, visitor) {
+    const taken = [];
+    const giveBack = () => taken.forEach(({ limiter, key }) => limiter.refund(key(address, id)));
+    for (const cap of caps) {
+      taken.push(cap);
+      if (cap.limiter.take(cap.key(address, id))) return giveBack();
+    }
+    const { rowCount } = await db.query(`insert into views (visitor_id, video_id, day, at)
+      values ($1, $2, (to_timestamp($3 / 1000.0) at time zone 'utc')::date, to_timestamp($3 / 1000.0)) on conflict do nothing`, [visitor, id, clock.now()]);
+    if (!rowCount) giveBack();                                  // the same person again today
+  }
   router.post('/videos/:id/view', rateLimit(ctx, { max: 120, windowMs: 10 * 60_000 }), async (req, res) => {
-    const id = uuidParam(req.params.id, GONE);
+    const id = uuidParam(req.params.id, GONE), { viewToken } = bodyOf(req);
+    if (typeof viewToken !== 'string') throw badRequest("We couldn't count that view. Reload the page and play the video again.", 'viewToken');
     if (!(await db.one(`select 1 ${VIDEO_FROM_SQL} where v.id = $1 and ${PUBLIC_VIDEO_SQL}`, [id]))) throw notFound(GONE);
-    const [at, signature = ''] = String(req.body?.viewToken ?? '').split('.');
+    const [at, signature = ''] = viewToken.split('.');
     const visitor = await visitorId(ctx, req, res);
     const want = Buffer.from(await sign(`${id}.${visitor}.${at}`)), got = Buffer.from(signature);
     const age = clock.now() - Number(at);
     if (want.length !== got.length || !crypto.timingSafeEqual(want, got) || age > VIEW_TOKEN_MS) throw badRequest('This page has been open too long to count a view. Reload it.', 'viewToken');
-    if (age >= VIEW_AFTER_MS) {
-      await db.query(`insert into views (visitor_id, video_id, day, at)
-        values ($1, $2, (to_timestamp($3 / 1000.0) at time zone 'utc')::date, to_timestamp($3 / 1000.0)) on conflict do nothing`, [visitor, id, clock.now()]);
-    }
+    if (age >= VIEW_AFTER_MS) await countView(addressKey(req), id, visitor);
     res.status(204).end();
   });
 
   // ---- uploading
 
   router.post('/videos', requireUser, rateLimit(ctx, { max: 30, windowMs: 3600_000, key: (req) => req.user.id, message: "You've started a lot of uploads. Wait an hour and try again." }), async (req, res) => {
-    const b = req.body ?? {};
+    const b = bodyOf(req);
     const title = titleOf(b.title), description = descriptionOf(b.description), genre = genreOf(b.genre);
     if (b.rightsConfirmed !== true) throw badRequest('Tick the box to confirm you own this video and its music.', 'rightsConfirmed');
     const allowArena = b.allowArena === undefined ? true : switchOf(b.allowArena);
@@ -211,7 +230,7 @@ export default function routes(ctx) {
   });
 
   router.patch('/videos/:id', requireUser, async (req, res) => {
-    const id = uuidParam(req.params.id, GONE), b = req.body ?? {};
+    const id = uuidParam(req.params.id, GONE), b = bodyOf(req);
     const change = {
       ...(b.title === undefined ? {} : { title: titleOf(b.title) }),
       ...(b.description === undefined ? {} : { description: descriptionOf(b.description) }),

@@ -45,6 +45,29 @@ test('a real browser on a phone-size screen plays every quality', async (t) => {
     await choose(page, 480, '854x480');
     assert.ok(!scripts.some((u) => /hls\.light/.test(u)));
   });
+  await t.test('a tap anywhere on the picture plays it, even before the player has loaded, and the big button goes away', async () => {
+    const page = await site.visitor(), big = page.getByRole('button', { name: `Play ${video.title}` }), picture = page.locator('.btv-player');
+    const playing = () => page.waitForFunction(() => { const v = document.querySelector('.btv-player-video'); return !v.paused && v.currentTime > 0.5; });
+    let release; const held = new Promise((ok) => { release = ok; });
+    await page.route(/hls\.light/, async (r) => { await held; await r.continue(); });
+    await page.goto(`/v/${video.id}`);
+    await big.waitFor();
+    assert.equal(await page.locator('.btv-player-video').evaluate((v) => v.paused), true);
+    const box = await picture.boundingBox(), button = await big.boundingBox(), circle = await big.locator('span').boundingBox();
+    assert.ok(Math.abs(button.width - box.width) < 2 && Math.abs(button.height - box.height) < 2, 'the whole picture is the button');
+    assert.ok(circle.width >= 80, 'and it is easy to see');
+    await page.touchscreen.tap(box.x + 40, box.y + box.height * 0.75);
+    await page.getByRole('status').filter({ hasText: 'Loading' }).waitFor({ state: 'attached' });
+    release(); await playing();
+    assert.equal(await big.count(), 0, 'gone while playing');
+    await page.locator('.btv-player-video').evaluate((v) => v.pause());
+    await big.tap(); await playing();
+    assert.equal(await big.count(), 0);
+
+    await page.goto(`/v/${video.id}`); await big.focus(); await page.keyboard.press('Enter'); await playing();
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'btv-player-video', 'the keyboard stays in the player');
+    assert.deepEqual(page.faults, []);
+  });
   await t.test('says so when the line drops, and Try again carries on', async () => {
     const page = await site.visitor();
     await page.route('**/media/**', (r) => r.abort());

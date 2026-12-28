@@ -13,17 +13,20 @@ const GONE = "This video can't be played any more. It may have been taken down."
  */
 export default function VideoPlayer({ video, autoPlay = false, muted = false, onPlayedSeconds }) {
   const element = useRef(null), hls = useRef(null), resumeAt = useRef(null), played = useRef({ total: 0, last: 0 });
+  const wanted = useRef(autoPlay);                              // Play was pressed, perhaps before the player had loaded
   const report = useRef(onPlayedSeconds);
   report.current = onPlayedSeconds;
   const [attempt, setAttempt] = useState(0);
   const [qualities, setQualities] = useState([]);
   const [quality, setQuality] = useState('auto');
   const [showing, setShowing] = useState(null);                 // what Auto has picked
-  const [waiting, setWaiting] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [paused, setPaused] = useState(!autoPlay);
+  const [waiting, setWaiting] = useState(autoPlay);
   const [error, setError] = useState(null);
   const { streamUrl } = video;
 
-  useEffect(() => { played.current = { total: 0, last: 0 }; resumeAt.current = null; setQuality('auto'); }, [video.id]);
+  useEffect(() => { played.current = { total: 0, last: 0 }; resumeAt.current = null; wanted.current = autoPlay; setQuality('auto'); setStarted(false); setPaused(!autoPlay); setWaiting(autoPlay); }, [video.id]);
 
   useEffect(() => {
     if (!streamUrl) return;
@@ -31,7 +34,10 @@ export default function VideoPlayer({ video, autoPlay = false, muted = false, on
     let left = false;
     const place = resumeAt.current;
     setError(null); setShowing(null);
-    const start = () => { if (place ? place.playing : autoPlay) el.play().catch(() => {}); };   // a browser may want a tap first
+    const start = () => { 
+      if (place ? !place.playing : !wanted.current) return;
+      el.play().catch(() => { if (!left && el.paused) { setPaused(true); setWaiting(false); } });   // a browser may want a tap first
+    };
 
     if (!window.MediaSource && el.canPlayType('application/vnd.apple.mpegurl')) {
       setQualities(video.qualities);
@@ -70,6 +76,15 @@ export default function VideoPlayer({ video, autoPlay = false, muted = false, on
   function stop(message) { keepPlace(!element.current.paused); setWaiting(false); setError(message); }
   function retry() { resumeAt.current = { time: resumeAt.current?.time ?? 0, playing: true }; setQuality('auto'); setAttempt((n) => n + 1); }
 
+  function play() {
+    const el = element.current;
+    wanted.current = true;
+    setPaused(false); setWaiting(true);
+    el.focus({ preventScroll: true });                          // the button is about to go; keyboard users stay in the player
+    // If the player is still loading, start() above plays it as soon as it can.
+    el.play().catch(() => { if (el.readyState > 0 && el.paused) { setPaused(true); setWaiting(false); } });
+  }
+
   function choose(value) {
     setQuality(value);
     if (hls.current) {
@@ -93,11 +108,16 @@ export default function VideoPlayer({ video, autoPlay = false, muted = false, on
   return (
     <div className="btv-player" aria-busy={waiting || undefined}>
       <video ref={element} className="btv-player-video" poster={video.posterUrl ?? undefined} aria-label={`${video.title} by ${video.artist.displayName}`}
-        controls={!error} playsInline muted={muted} preload="metadata"
-        onPlay={() => { if (hls.current) Object.assign(hls.current.config, PLAYING_BUFFER); }}
+        controls={started && !error} tabIndex={0} playsInline muted={muted} preload="metadata"
+        onPlay={() => { setPaused(false); if (hls.current) Object.assign(hls.current.config, PLAYING_BUFFER); }}
         onTimeUpdate={onTime} onSeeking={() => { played.current.last = element.current.currentTime; }}
-        onWaiting={() => setWaiting(true)} onPlaying={() => setWaiting(false)} onCanPlay={() => setWaiting(false)} onPause={() => setWaiting(false)}
+        onWaiting={() => setWaiting(true)} onPlaying={() => { setStarted(true); setPaused(false); setWaiting(false); }} onCanPlay={() => setWaiting(false)} onPause={() => { setPaused(true); setWaiting(false); }}
         onError={() => { if (!hls.current && element.current.currentSrc) stop(STOPPED); }} />
+      {paused && streamUrl && !error && (
+        <button type="button" className="btv-player-play" data-whole={!started || undefined} aria-label={`Play ${video.title}`} onClick={play}>
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor" /></svg></span>
+        </button>
+      )}
       {waiting && !error && <span className="btv-player-wait" role="status"><span className="btv-player-hidden">Loading</span></span>}
       {!error && qualities.length > 1 && (
         <label className="btv-player-quality"><span className="btv-player-hidden">Picture quality</span>
