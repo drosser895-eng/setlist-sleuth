@@ -285,3 +285,17 @@ test('the Arena clip lines up with its chart to within 5 ms', async (t) => {
   const quiet = await uploadAndConvert(s, c, await clip.make('quiet.mp4', ...picture('320x180', 10, 2), ...tone(2), ...H264));
   assert.equal(quiet.status, 'live'); assert.equal(quiet.arena, false);
 });
+
+test('drum hits come through without added clicks', async (t) => {
+  const c = await s.user('drummer', { trusted: true }), clip = await clips(t);
+  const drums = "aevalsrc='0.7*(random(0)-0.5)*exp(-25*mod(t+0.25,0.5))+0.6*sin(2*PI*60*t)*exp(-10*mod(t,0.5))+0.3*(random(1)-0.5)*exp(-120*mod(t,0.125))+0.12*(gt(mod(t*330,1),0.5)-0.5)+0.12*(gt(mod(t*440,1),0.5)-0.5)':s=48000:d=20";
+  const file = await clip.make('drums.mov', ...picture('320x180', 10, 20), '-f', 'lavfi', '-i', drums, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_f32le');
+  const v = await uploadAndConvert(s, c, file);
+  assert.equal(v.status, 'live', v.statusReason);
+  const sound = async (input, filter) => { const b = await ffmpeg('-i', input, '-vn', '-af', filter, '-ac', '2', '-f', 'f32le', 'pipe:1'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
+  const before = await sound(file, 'anull'), after = await sound(path.join(folder(v.id), '180', 'index.m3u8'), 'aresample=async=1:first_pts=0,atrim=start_sample=1024');
+  let wrong = 0;
+  for (let i = 0; i < before.length; i++) if (Math.abs(before[i] - after[i]) > 0.25) wrong++;
+  t.diagnostic(`${wrong} of ${before.length} samples are far off`);
+  assert.ok(wrong < 300);                                     // about 140 now, about 700 with ffmpeg's own settings
+});

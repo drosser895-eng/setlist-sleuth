@@ -82,3 +82,19 @@ test('public numbers', async (t) => {
     assert.deepEqual([n.days.length, n.startedAt, n.days.at(-1).day], [90, day(200), day(0)]);
   });
 });
+
+test('two people who take turns on one phone count as two, and coming back is still one', async (t) => {
+  const s = await startTestServer(); t.after(() => s.stop());
+  const artist = await s.user('artist2', { is_artist: true });
+  await s.db.query("insert into tip_links(user_id,provider,url) values ($1,'kofi','https://ko-fi.com/artist2')", [artist.user.id]);
+  await addVideo(s.db, artist);
+  const phone = await s.user('first');
+  const tip = () => phone.get('/go/tip/artist2/kofi', { 'user-agent': 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile' });
+  const login = (h) => phone.post('/api/auth/login', { email: `${h}@example.test`, password: 'correct horse battery' });
+  await s.user('second');
+  assert.equal((await tip()).status, 302);
+  await phone.post('/api/auth/logout'); await login('second'); await tip(); await tip();
+  await phone.post('/api/auth/logout'); await tip();
+  const { n } = await s.db.one('select count(*)::int as n from tip_clicks');
+  assert.equal(n, 2);
+});

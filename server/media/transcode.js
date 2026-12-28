@@ -5,7 +5,9 @@ import { hostileInput } from './probe.js';
 
 /** Short side in pixels → highest video bit rate in kbit/s for a 16:9 picture. */
 const LADDER = [[360, 800], [480, 1400], [720, 2800]];
-const SEGMENT_SECONDS = 4, AUDIO_KBPS = 128;
+const SEGMENT_SECONDS = 4;
+/** ffmpeg's AAC encoder can turn drum hits into loud clicks unless its noise (pns) and shaping (tns) tricks are off. */
+export const aac = (kbps) => ['-c:a', 'aac', '-b:a', `${kbps}k`, '-aac_pns', '0', '-aac_tns', '0', '-ac', '2'];
 const even = (n) => Math.round(n / 2) * 2;
 
 /** Never upscaled: a small video gets one quality at its own size. */
@@ -53,7 +55,7 @@ function rendition(info, quality, outDir, threads) {
     '-crf', '23', '-maxrate', `${maxrate}k`, '-bufsize', `${maxrate * 2}k`,
     '-g', String(gop), '-keyint_min', String(gop), '-sc_threshold', '0', '-threads', String(threads),
     '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-    ...(info.audioIndex === null ? [] : ['-af', 'aresample=48000:async=1:first_pts=0,apad', '-c:a', 'aac', '-b:a', `${AUDIO_KBPS}k`, '-ac', '2']),
+    ...(info.audioIndex === null ? [] : ['-af', 'aresample=48000:async=1:first_pts=0,apad', ...aac(160)]),
     '-t', seconds,
     '-f', 'hls', '-hls_time', String(SEGMENT_SECONDS), '-hls_list_size', '0', '-hls_playlist_type', 'vod',
     '-hls_flags', 'independent_segments', '-hls_segment_filename', path.join(outDir, 'seg_%05d.ts'), path.join(outDir, 'index.m3u8'),

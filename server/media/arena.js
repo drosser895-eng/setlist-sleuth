@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { run, TookTooLong } from './run.js';
 import { hostileInput } from './probe.js';
+import { aac } from './transcode.js';
 import { sourcePath, videoDir } from './storage.js';
 
 const RATE = 22050;
@@ -41,7 +42,7 @@ async function makeChart({ db, config, signal }, id, sound) {
     const start = chart.clipStartMs / 1000, length = chart.durationMs / 1000;
     await run('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'error', '-y', ...sound.input, '-map', sound.map, '-vn', '-map_metadata', '-1', '-map_chapters', '-1',
       '-af', `${sound.steady},atrim=start=${start}:duration=${length},asetpts=PTS-STARTPTS`,
-      '-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-movflags', '+faststart', '-f', 'ipod', tmp], { signal, timeoutMs: 180_000 });
+      ...aac(192), '-movflags', '+faststart', '-f', 'ipod', tmp], { signal, timeoutMs: 180_000 });
   }
   await db.tx(async (t) => {
     if (!(await t.one('select 1 from videos where id = $1 for update', [id]))) return;
