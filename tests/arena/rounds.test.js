@@ -1,6 +1,8 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { apiFor, beatsFor, person, play, startWorld } from './world.js';
+import { rng } from '../../shared/arena/score.js';
+import { RoundSession } from '../../src/arena/session.js';
 
 let w, artist, song;
 before(async () => { w = await startWorld(); artist = await w.user('artist'); song = await w.song(artist); });
@@ -143,15 +145,45 @@ test('lost answers are asked for again and counted once', async () => {
 });
 
 test('away too long ends the round kindly, and it is never ranked', async () => {
-  const c = await w.user('gone'), { roundId } = await playing(c, song, 10_001);
-  const r = await c.post(url(roundId, 'beat'), { seq: 1, upTo: 9900, inputs: [] });
+  const c = await w.user('gone'), long = await w.song(artist, { durationMs: 40_000 }), { roundId } = await playing(c, long, 20_001);
+  const r = await c.post(url(roundId, 'beat'), { seq: 1, upTo: 19_900, inputs: [] });
   assert.equal(r.status, 409); assert.equal(r.body.error.code, 'round_over'); assert.match(r.body.error.message, /Play again/);
   assert.equal((await row(roundId)).status, 'void');
-  assert.equal((await c.post(url(roundId, 'finish'), { upTo: 20_000, inputs: [] })).body.error.code, 'round_over');
+  assert.equal((await c.post(url(roundId, 'finish'), { upTo: 40_000, inputs: [] })).body.error.code, 'round_over');
   // and rounds nobody comes back to are closed by the clock
   const left = await playing(c); await w.db.query('update rounds set user_id=$2 where id=$1', [left.roundId, artist.user.id]);
-  w.forward(20_000); await w.round(c, song);
+  w.forward(20_001); await w.round(c, song);
   assert.equal((await row(left.roundId)).status, 'void');
+});
+
+/**
+ * A bad line in real time: every message takes a while each way and some never arrive, before or after the server
+ * has read them. The whole thing runs 10 times faster than life, on the test clock and in the phone's own timers.
+ */
+test('40 rounds on a very bad line: none is lost, and every score is the phone\'s', async (t) => {
+  const SPEED = 10, real = globalThis.setTimeout, began = performance.now(), base = w.time.ms, r = rng(77);
+  const wait = (ms) => new Promise((ok) => real(ok, ms / SPEED)), life = () => (performance.now() - began) * SPEED;
+  const people = await Promise.all(Array.from({ length: 40 }, (_, i) => w.user(`badline${i}`)));
+  const clock = setInterval(() => { w.time.ms = base + life(); }, 1);
+  t.after(() => { clearInterval(clock); globalThis.setTimeout = real; });
+  globalThis.setTimeout = (fn, ms, ...rest) => real(fn, ms >= 500 && ms <= 2000 ? ms / SPEED : ms, ...rest);
+  const one = async (c, i) => {
+    const direct = apiFor(c), lost = () => r() < 0.04, never = () => new Promise(() => {});
+    const api = { async post(path, body) { await wait(r() * 1250); if (lost()) return never(); let out, err; try { out = await direct.post(path, body); } catch (e) { err = e; } await wait(r() * 1250); if (lost()) return never(); if (err) throw err; return out; } };
+    const messages = [], { body } = await w.round(c, song), s = new RoundSession(api, body, { onOver: (m) => messages.push(m) });
+    await s.start(); await wait(r() * 1500);                       // the sound starts late, too
+    const zero = life(), how = person({ seed: 100 + i }), planned = []; let seen = 0, at;
+    while ((at = life() - zero) <= body.durationMs + 150 && !s.over) {
+      for (; seen < s.notes.length; seen++) { const tap = how(s.notes[seen]); if (tap) planned.push(tap); }
+      planned.sort((a, b) => a[0] - b[0]);
+      while (planned.length && planned[0][0] <= at) s.tap(...planned.shift());
+      s.tick(at); await wait(40);
+    }
+    const answer = await s.finish();
+    assert.deepEqual(messages, []); assert.ok(answer);
+    const { accuracy: _, ...score } = answer.result; assert.deepEqual(score, phoneScore(s));
+  };
+  await Promise.all(people.map(one));
 });
 
 test('a song changed in the middle of a round stops it', async () => {
@@ -200,6 +232,20 @@ test('a machine is set aside, told so, and ranked only once a person clears it',
   assert.equal((await c.get('/api/me')).body.user.bestScore, null);
   await w.db.query(`update rounds set review='cleared' where id=$1`, [roundId]);
   assert.equal((await c.get(`/api/arena/videos/${id}/board`)).body.board[0].handle, 'robot');
+});
+
+test('a machine too careful to be sure of in one round is found over a few, and its earlier rounds are set aside too', async () => {
+  // Always off by the same amount, on a song in step with a 60 Hz screen: once, a very steady person could just about do it.
+  const beats = Array.from({ length: 42 }, (_, i) => [2000 + i * 600, 50]), id = await w.song(artist, { durationMs: 28_000, beats }), c = await w.user('careful');
+  const rounds = []; for (const late of [3, 9, 15, 21]) rounds.push((await play(w, c, { videoId: id, how: ([t, lane]) => [t + late, lane] })).answer);
+  assert.equal(rounds[0].underReview, false); assert.equal(rounds.at(-1).underReview, true);
+  assert.equal((await c.get(`/api/arena/videos/${id}/board`)).body.board.length, 0, 'none of them stays on the board');
+});
+
+test('a start whose answer is lost still starts the round', async () => {
+  const c = await w.user('lateyes'); let starts = 0;
+  const { answer, messages } = await play(w, c, { videoId: song, api: apiFor(c, { drop: (p) => p.endsWith('start') && starts++ === 0 }), how: person({ seed: 8 }) });
+  assert.equal(starts, 2, 'it asked again'); assert.deepEqual(messages, []); assert.ok(answer.result.score > 0);
 });
 
 test('a best score opens looks once', async () => {

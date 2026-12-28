@@ -1,57 +1,89 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { machineReason } from '../../server/arena/machine.js';
+import { checkTiming, ROUNDS_TOGETHER } from '../../server/arena/machine.js';
 import { dealNotes, rng, scoreRound, tapAllowed } from '../../shared/arena/score.js';
 
 const r = rng(2027), gauss = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
-const pick = (a, b) => a + r() * (b - a);
-const songs = Array.from({ length: 40 }, () => { const beat = pick(330, 850), end = pick(20_000, 60_000), out = []; for (let t = 2000 + pick(0, beat); t < end; t += beat * [0.5, 1, 1, 1.5][Math.floor(r() * 4)]) if (!out.length || t - out.at(-1)[0] >= 200) out.push([Math.round(t), 50]); return out; });
+const pick = (a, b) => a + r() * (b - a), oneOf = (list) => list[Math.floor(r() * list.length)];
+const FRAME = 1000 / 60;
 
-/** Taps of one person on one round: their own steadiness and habits, on hardware that rounds time. */
-function human(notes, { spread, offset }) {
-  const tick = [1, 1000 / 60, 1000 / 60, 1000 / 120, 8, 1000 / 240][Math.floor(r() * 6)], phase = r() < 0.2 ? 0 : r() * tick;   // sometimes two rounds line up exactly
-  const miss = pick(0, 0.2), tiredness = pick(0, 0.6), drift = gauss() * 10, twice = r() < 0.3 ? 0.08 : 0, wrong = pick(0, 0.08), taps = [];
-  let sway = 0;
+/** Note times. onFrames: the beat is a whole number of 60 Hz frames, the hardest case for telling steady people from machines. */
+function song({ onFrames, count = Math.round(pick(40, 110)) }) {
+  const beat = onFrames ? oneOf([20, 24, 27, 30, 32, 36, 40]) * FRAME : pick(330, 850), out = [];
+  for (let t = 2000 + pick(0, 17); out.length < count; t += beat * (beat > 400 ? oneOf([0.5, 1, 1, 1.5]) : 1)) out.push([Math.round(t), 50]);
+  return out;
+}
+const fair = (taps) => { const ok = []; for (const tap of taps.sort((a, b) => a[0] - b[0])) if (tap[0] > 0 && tapAllowed(ok, ...tap)) ok.push(tap); return ok; };
+
+/** One person's habits: drifting, swaying, tiring, a beat they always rush, missed notes, wrong lanes, fingers that land twice. */
+const habits = () => ({ miss: pick(0, 0.1), drift: gauss() * 8, rho: pick(0, 0.7), sway: pick(0, 0.6), every: oneOf([2, 3, 4]), rush: r() < 0.5 ? gauss() * (r() < 0.3 ? 30 : 10) : 0, tired: pick(0, 0.4), wrong: pick(0, 0.05), twice: r() < 0.3 ? 0.05 : 0 });
+const NONE = { miss: 0, drift: 0, rho: 0, sway: 0, every: 2, rush: 0, tired: 0, wrong: 0, twice: 0 };
+/** Their taps, seen only when the screen draws a frame. */
+function human(notes, { spread, offset, hz, phase, style: s }) {
+  const tick = 1000 / hz, seen = (at) => (hz ? Math.round(Math.ceil((at - phase) / tick) * tick + phase) : Math.round(at)), taps = []; let sway = 0;
   notes.forEach(([t, lane], i) => {
-    const through = i / notes.length;
-    sway = 0.5 * sway + gauss() * spread * 0.5;                   // people run early or late for a few notes at a time
-    if (r() < miss * (1 + tiredness * through)) return;
-    const at = t + offset + drift * through + sway + gauss() * spread * 0.82 * (1 + tiredness * through);
-    const seen = Math.round(Math.ceil((at - phase) / tick) * tick + phase), l = r() < wrong ? (lane + 1) % 3 : lane;
-    taps.push([seen, l]); if (r() < twice) taps.push([seen + Math.round(pick(50, 130)), l]);
+    const through = i / notes.length; sway = s.rho * sway + gauss() * spread * Math.sqrt(1 - s.rho ** 2) * s.sway;
+    if (r() < s.miss) return;
+    const at = t + offset + s.drift * through + (i % s.every ? 0 : s.rush) + sway + gauss() * spread * Math.sqrt(1 - s.sway ** 2) * (1 + s.tired * through), l = r() < s.wrong ? (lane + 1) % 3 : lane;
+    taps.push([seen(at), l]); if (r() < s.twice) taps.push([seen(at + pick(50, 140)), l]);
   });
   return fair(taps);
 }
-const fair = (taps) => { const ok = []; for (const tap of taps.sort((a, b) => a[0] - b[0])) if (tap[0] > 0 && tapAllowed(ok, ...tap)) ok.push(tap); return ok; };
-const check = (notes, inputs, earlier) => machineReason({ errors: scoreRound(notes, inputs).errors, inputs, earlier });
+const check = (notes, inputs, rest = {}) => checkTiming({ notes, inputs, hits: scoreRound(notes, inputs).hits, ...rest });
 
-test('people are never flagged: 40,000 rounds, spreads from 8 to 60 ms, offsets to 80 ms', () => {
-  const flagged = []; let rounds = 0, judged = 0;
-  for (let p = 0; p < 8000; p++) {
-    const expert = r() < 0.25, who = { spread: expert ? pick(8, 12) : pick(12, 60), offset: expert ? pick(-25, 25) : pick(-80, 80) }, song = songs[p % songs.length], earlier = [];
-    for (let k = 0; k < 5; k++) {
-      const notes = dealNotes(song, r), inputs = human(notes, who), why = check(notes, inputs, earlier);
-      rounds++; if (scoreRound(notes, inputs).errors.length >= 25) judged++;
-      if (why) flagged.push(`${why} spread ${who.spread.toFixed(1)} offset ${who.offset.toFixed(0)}`);
-      earlier.push(inputs);
+test('people are never flagged: 6 to 60 ms spread, on every kind of screen, half on songs in step with the screen', (t) => {
+  const flagged = []; let rounds = 0;
+  for (let p = 0; p < 1680; p++) {
+    const spread = [6, 7, 8, 10, 15, 30, 60][p % 7], hz = [60, 90, 120, 125, 59.94, 0][Math.floor(p / 7) % 6], who = { spread, hz, offset: pick(-60, 60), style: p % 4 < 2 ? habits() : NONE };
+    const notes = song({ onFrames: Math.floor(p / 42) % 2 === 0 }), phase = pick(0, 17), earlier = [], before = [];
+    for (let k = 0; k < ROUNDS_TOGETHER; k++) {
+      const dealt = dealNotes(notes, r), inputs = human(dealt, { ...who, phase: r() < 0.3 ? phase : pick(0, 17) }), { reason, evidence } = check(dealt, inputs, { earlier, before });
+      rounds++; if (reason) flagged.push(`${reason} spread ${spread}, ${hz} Hz`);
+      earlier.push(inputs); before.push(evidence);
     }
   }
-  assert.equal(rounds, 40_000); assert.ok(judged > 25_000, `${judged} long enough to judge`);
+  t.diagnostic(`${rounds} rounds, ${flagged.length} flagged`);
   assert.deepEqual(flagged, []);
 });
 
-test('machines: how many of each kind are caught', (t) => {
-  const caught = (make, n = 400) => { let hits = 0; for (let i = 0; i < n; i++) { const song = songs[i % songs.length], notes = dealNotes(song, r); if (song.length < 32) { i--; n = Math.max(n, i); songs.push(songs.shift()); continue; } const [inputs, earlier] = make(notes, song); if (check(notes, fair(inputs), earlier ?? [])) hits++; } return hits / n; };
-  const wobbly = (sd) => (notes) => [notes.map(([at, l]) => [Math.round(at + gauss() * sd), l])];
-  const rates = {
-    'exactly on time': caught((n) => [n.map((x) => [...x])]),
-    'always 37 ms late': caught((n) => [n.map(([at, l]) => [at + 37, l])]),
-    'perfect with 15% misses': caught((n) => [n.filter(() => r() > 0.15).map((x) => [...x])]),
-    'perfect with a quarter wild': caught((n) => [n.map(([at, l]) => [r() < 0.25 ? Math.round(at + pick(-130, 130)) : at, l])]),
-    'the same wobble every round': caught((n, song) => { const w = song.map(() => gauss() * 20), one = () => fair(n.map(([at, l], i) => [Math.round(at + w[i]), l])); return [one(), [one()]]; }),
-    'wobble of 2 ms': caught(wobbly(2)), 'wobble of 3 ms': caught(wobbly(3)), 'wobble of 4 ms': caught(wobbly(4)), 'wobble of 6 ms': caught(wobbly(6)), 'copies a person (15 ms)': caught(wobbly(15)),
+test('machines are caught, most in one round and the rest within a few', (t) => {
+  const steady = (offset) => (notes) => notes.map(([at, l], i) => [Math.round(at + offset(i, at)), l]);
+  const nextFrame = (hz) => () => { const tick = 1000 / hz, phase = pick(0, tick); return steady((_, at) => Math.ceil((at - phase) / tick) * tick + phase - at); };
+  const pattern = (n, spread = 18) => () => { const o = Array.from({ length: n }, () => gauss() * spread); return steady((i) => o[i % n]); };
+  const pair = (choose) => () => { const a = pick(-40, 40), b = a + pick(8, 50); return steady((i) => (choose(i) ? a : b)); };
+  const kinds = {                                                  // [machine, caught in one round, caught in five], at least, in 80-note rounds
+    'exactly on time': [() => steady(() => 0), 0.9, 1], 'always 37 ms late': [() => steady(() => 37), 0.9, 1],
+    'the next 60 Hz frame': [nextFrame(60), 0.9, 1], 'the next 120 Hz frame': [nextFrame(120), 0.95, 1],
+    'two offsets in turn': [pair((i) => i % 2), 0.98, 1], 'two offsets in blocks of 8': [pair((i) => i % 16 < 8), 0.6, 0.98], 'two offsets at random': [pair(() => r() < 0.5), 0.5, 0.95],
+    'a pattern of 3': [pattern(3), 0.95, 1], 'a pattern of 7': [pattern(7), 0.98, 1], 'a pattern of 12': [pattern(12), 0.98, 1],
+    'a pattern of 5, give or take 1 ms': [() => { const o = Array.from({ length: 5 }, () => gauss() * 18); return steady((i) => o[i % 5] + oneOf([-1, 0, 1])); }, 0.98, 1],
+    'perfect with 15% missed': [() => (notes) => notes.filter(() => r() > 0.15).map((x) => [...x]), 0.1, 1],
+    'perfect with a quarter wild': [() => steady(() => (r() < 0.25 ? pick(-130, 130) : 0)), 0.5, 0.95],
+    'a wobble of 2 ms': [() => steady(() => gauss() * 2), 0.9, 1], 'a wobble of 3 ms': [() => steady(() => gauss() * 3), 0.9, 1], 'a wobble of 4 ms': [() => steady(() => gauss() * 4), 0, 0.98],
+    'a wobble of 15 ms, like a person': [() => steady(() => gauss() * 15), 0, 0],
   };
-  for (const [k, v] of Object.entries(rates)) t.diagnostic(`${k}: ${(v * 100).toFixed(1)}%`);
-  for (const k of ['exactly on time', 'always 37 ms late', 'perfect with 15% misses', 'perfect with a quarter wild', 'the same wobble every round', 'wobble of 2 ms']) assert.ok(rates[k] >= 0.98, `${k}: ${rates[k]}`);
-  assert.ok(rates['copies a person (15 ms)'] < 0.01, 'a good copy of a person is not caught, and we say so');
+  const all = {};
+  for (const [name, [make, once, soon]] of Object.entries(kinds)) for (const onFrames of [true, false]) {
+    let first = 0, any = 0; const n = 60;
+    for (let i = 0; i < n; i++) {
+      const notes = song({ onFrames, count: 80 }), before = [];
+      for (let k = 0; k < ROUNDS_TOGETHER; k++) {
+        const dealt = dealNotes(notes, r), { reason, evidence } = check(dealt, fair(make()(dealt)), { before });
+        if (reason) { any++; if (!k) first++; break; }
+        before.push(evidence);
+      }
+    }
+    all[`${name}${onFrames ? ', on frames' : ''}`] = [first / n, any / n, once, soon];
+  }
+  for (const [name, [first, any]] of Object.entries(all)) t.diagnostic(`${name}: ${Math.round(first * 100)}% in one round, ${Math.round(any * 100)}% within five`);
+  for (const [name, [first, any, once, soon]] of Object.entries(all)) assert.ok(first >= once && any >= soon, `${name}: ${first}, ${any}`);
+  assert.equal(all['a wobble of 15 ms, like a person'][1], 0, 'a good copy of a person is not caught, and we say so');
+});
+
+test('the same taps as an earlier round are caught, even few of them', () => {
+  for (let i = 0; i < 100; i++) {
+    const notes = song({ onFrames: i % 2 === 0, count: 30 }), wobble = notes.map(() => gauss() * 20), again = () => { const n = dealNotes(notes, r); return [n, fair(n.map(([t, l], k) => [Math.round(t + wobble[k]), l]))]; };
+    const [, old] = again(), [dealt, inputs] = again();
+    assert.match(check(dealt, inputs, { earlier: [old] }).reason, /earlier round/);
+  }
 });

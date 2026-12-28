@@ -4,10 +4,10 @@ import { countedUser, PUBLIC_VIDEO_SQL } from '../lib/shapes.js';
 import { dealNotes, LANES, scoreRound, tapAllowed } from '../../shared/arena/score.js';
 import { looksFor } from '../../shared/arena/looks.js';
 import { contestState, placeInContest, placeOnVideo } from './contests.js';
-import { machineReason } from './machine.js';
+import { checkTiming, ROUNDS_TOGETHER } from './machine.js';
 
 export const LEAD_MS = 8_000;          // how far ahead of the server's clock notes are shown
-export const MAX_LAG_MS = 10_000;      // how old an unsent tap may be: a tunnel, not a second try
+export const MAX_LAG_MS = 20_000;      // how old an unsent tap may be: a slow start and a tunnel. Waiting shows nobody more notes
 const EARLY_MS = 150;                  // two clocks never agree to the last millisecond
 const READY_MS = 10 * 60_000;          // how long a round waits for its player to press start
 export const TRIES_A_DAY = 10;
@@ -86,6 +86,9 @@ async function triesNote(t, round, now) {
   return left === 1 ? ' You have 1 try left today.' : ` You have ${left} tries left today.`;
 }
 
+/** A round that finishes after the end doesn't count, so nobody starts one that could, even on a slow line. */
+const tooLate = (contest, durationMs, now) => contest.ends_at - now < durationMs + MAX_LAG_MS;
+
 async function checkContest(t, { contestId, videoId, user, durationMs, now }) {
   if (!user) throw signInNeeded('Sign in to enter the contest. You can practice the song without an account.');
   const c = await t.one('select c.*, v.user_id as artist_id from contests c join videos v on v.id = c.video_id where c.id = $1', [contestId]);
@@ -97,7 +100,7 @@ async function checkContest(t, { contestId, videoId, user, durationMs, now }) {
   if (state === 'closed') throw conflict('This contest has ended. You can still play the song for fun.');
   if (c.artist_id === user.id) throw forbidden("This is your own song, so you can't enter its contest. You can still play it for fun.");
   if (user.role === 'admin') throw forbidden("Admins can't enter contests. You can still play the song for fun.");
-  if (+c.ends_at - now < durationMs) throw conflict('This contest ends before a round could finish. You can still play the song for fun.');
+  if (tooLate(c, durationMs, now)) throw conflict('This contest ends before a round could finish. You can still play the song for fun.');
   if (!(await triesLeft(t, contestId, user.id, now))) throw conflict(`You've used your ${TRIES_A_DAY} tries for today. Come back tomorrow, or play the song for practice.`);
 }
 
@@ -127,10 +130,10 @@ export async function createRound({ db, clock }, { user, visitor, videoId, conte
 
 export function startRound(ctx, id, who) {
   return withRound(ctx, id, who, async (t, round, now) => {
-    if (round.status !== 'ready') throw conflict('This round has already started. Start a new one.');
+    if (round.status !== 'ready') throw new ApiError(409, 'already_started', 'This round has already started. Start a new one.');
     if (round.contest_id) {
       const c = await t.one('select * from contests where id = $1', [round.contest_id]);
-      if (contestState(c, now) !== 'open' || +c.ends_at - now < round.duration_ms) throw conflict('This contest ended before you pressed start. You can still play the song for fun.');
+      if (contestState(c, now) !== 'open' || tooLate(c, round.duration_ms, now)) throw conflict('This contest ended before you pressed start. You can still play the song for fun.');
     }
     await t.query(`update rounds set status = 'playing', started_at = $2 where id = $1`, [id, now]);
     return {};
@@ -185,16 +188,19 @@ export async function finishRound(ctx, id, who, { upTo, inputs }) {
     if (r.status !== 'playing') throw conflict("This round hasn't started yet.");
     if (now - r.started_at < r.duration_ms) throw conflict("The song isn't over yet.");
     const all = [...r.inputs, ...checkTaps(r, { upTo, inputs }, now - r.started_at)];
-    const { errors, ...result } = scoreRound(notesOf(r), all);
-    let reason = null;
+    const notes = notesOf(r), { errors: _, hits, ...result } = scoreRound(notes, all);
+    let look = { reason: null, evidence: null };
     if (r.user_id) {
       const earlier = await t.many(`select inputs from rounds where video_id = $1 and id <> $2 and chart_version = $3 and status = 'finished' order by user_id = $4 desc nulls last, finished_at desc limit 40`,
         [r.video_id, id, r.chart_version, r.user_id]);
-      reason = machineReason({ errors, inputs: all, earlier: earlier.map((e) => e.inputs) });
+      const before = await t.many(`select id, steadiness from rounds where user_id = $1 and status = 'finished' and review in ('none','flagged') and steadiness is not null order by finished_at desc limit $2`,
+        [r.user_id, ROUNDS_TOGETHER - 1]);
+      look = checkTiming({ notes, hits, inputs: all, earlier: earlier.map((e) => e.inputs), before: before.map((b) => b.steadiness) });
+      if (look.together) await t.query(`update rounds set review = 'flagged', review_reason = $2 where id = any($1) and review = 'none'`, [before.filter((b) => b.steadiness > 0).map((b) => b.id), look.reason]);
     }
     return t.one(`update rounds set status = 'finished', finished_at = $2, inputs = $3, committed_ms = $4, score = $5, accuracy = $6, max_combo = $7,
-        review = $8, review_reason = $9, last_beat = $10 where id = $1 returning *`,
-      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, reason ? 'flagged' : 'none', reason, JSON.stringify({ sent, result })]);
+        review = $8, review_reason = $9, last_beat = $10, steadiness = $11 where id = $1 returning *`,
+      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence]);
   });
   const answer = { result: round.last_beat.result, ...(await standing(ctx.db, round)) };
   if (round.contest_id) answer.triesLeft = await triesLeft(ctx.db, round.contest_id, round.user_id, new Date(ctx.clock.now()));

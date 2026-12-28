@@ -73,12 +73,19 @@ Arena (`routes/arena.js`)
 - `GET /arena` → `{contests:[Contest], playable:[Video]}`; `GET /arena/contests/:id` → `{contest, board:[Row], me:Row|null, triesLeft}`
 - `GET /arena/videos/:id/board` → `{board, me}`
 - `POST /arena/rounds {videoId, contestId?}` → 201 `{roundId, audioUrl, durationMs, leadMs, maxLagMs, notes:[[tMs,lane]], revealedMs, noteCount}` (first few seconds only)
-- `POST /arena/rounds/:id/start` → `{}`; the server's clock starts
+- `POST /arena/rounds/:id/start` → `{}`; the server's clock starts. A second start gets 409 `already_started`
 - `POST /arena/rounds/:id/beat {seq, upTo, inputs:[[tMs,lane]]}` about every 1.5 s → `{notes:[...new], revealedMs}`
 - `POST /arena/rounds/:id/finish {upTo, inputs}` → `{result:{score,accuracy,maxCombo,perfect,great,good,missed,stray}, ranked:bool, rank, best, underReview:bool, newLooks:[...]}`
 
-Why a score can't be faked: lanes are dealt from a secret seed for each round, so an old round's taps don't fit. The server shows notes only a few seconds ahead of its own clock and takes taps only for the moment that is really passing, so nobody can send a finished round at once. A tap is final when sent. The server counts the score itself; a score sent by the browser is ignored. Rounds with timing no human has go to a person and stay off the board until cleared.
-What is left: a program that plays in real time with human-like mistakes can't be ruled out by any game. That is why a person checks the top of a contest before a prize is given.
+Why a score can't be faked: lanes are dealt from a secret seed for each round, so an old round's taps don't fit. The server shows notes only a few seconds ahead of its own clock and takes taps only for the moment that is really passing, so nobody can send a finished round at once. A tap is final when sent. The server counts the score itself; a score sent by the browser is ignored.
+
+One tap answers one note. A tap in the wrong lane uses up the note it was nearest to, so pressing all three lanes on every beat earns next to nothing. A finger that lands twice in the same lane after a hit costs nothing.
+
+A bad line: the phone asks again after 2 s without an answer, and the server never counts the same request twice. Taps may arrive up to 20 s late (`MAX_LAG_MS`). Waiting shows nobody more notes. A contest round must start early enough to finish, with those 20 s to spare, before the contest ends.
+
+Timing no human has (`server/arena/machine.js`): each check compares a round with the steadiest person we can imagine (6 ms of spread) on the same screen, and sets it aside when a person would do that about once in ten thousand rounds or less. It looks for errors packed too close together, errors with only a few values, errors that repeat in order, and the same taps as an earlier round. It works out whether taps fall on the screen's frames, because then a steady person's errors really do land on a few values. A person's last five rounds are also weighed together (`rounds.steadiness`); if only that shows a machine, those earlier rounds are set aside too. Rounds set aside go to a person and stay off the board until cleared.
+
+What is left: a program that plays in real time with human-like mistakes can't be ruled out by any game. Neither can one with 5 ms of random wobble or more, which looks like a very good player. That is why a person checks the top of a contest before a prize is given.
 
 Public numbers (`routes/numbers.js`)
 - `GET /numbers` → `{updatedAt, startedAt, week:{viewers,players,returningPlayers,returnRate,tipClicks}, total:{artists,videos,views,players,rounds,tipClicks,shares}, days:[{day,viewers,players,tipClicks}] (last 90), definitions:{...}}`

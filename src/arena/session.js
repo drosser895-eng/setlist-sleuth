@@ -2,8 +2,7 @@ import { Judge, GOOD_MS, tapAllowed } from '../../shared/arena/score.js';
 
 const BEAT_MS = 1500;                 // how often taps are sent
 const SETTLE_MS = 120;                // a touch can reach the page this much after it happened
-const ANSWER_MS = 4000, RETRY_MS = 600;
-const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const AGAIN_MS = 2000, RETRY_MS = 600;  // no answer yet (sooner would swamp a slow server), or asking failed
 
 /**
  * One round as the phone sees it: judges taps with the server's own rules, sends them in small beats and keeps
@@ -61,21 +60,32 @@ export class RoundSession {
     return this.#post('finish', this.#take(this.durationMs));
   }
 
-  /** The same request again until it is answered: the server never counts one twice. */
-  async #post(step, body) {
-    while (!this.over) {
-      const abort = new AbortController(), timer = setTimeout(() => abort.abort(), ANSWER_MS);
-      try {
-        const answer = await this.api.post(`/arena/rounds/${this.id}/${step}`, body, { signal: abort.signal });
-        this.offline = false;
-        return answer;
-      } catch (err) {
-        if (err.status >= 400 && err.status < 500) { this.stop(); this.onOver(err.message); return null; }
-        this.offline = true;
-      } finally { clearTimeout(timer); }
-      await pause(RETRY_MS);
-    }
-    return null;
+  /**
+   * Asks until there is an answer, and takes the first to arrive. On a slow line the same request goes out again
+   * while the first may still be on its way: the server never counts one twice.
+   */
+  #post(step, body) {
+    return new Promise((done) => {
+      const asked = []; let next, answered = false;
+      const end = (answer, from) => { answered = true; clearTimeout(next); for (const a of asked) if (a !== from) a.abort(); done(answer); };
+      const ask = async () => {
+        if (this.over) return end(null);
+        const abort = new AbortController(); asked.push(abort);
+        next = setTimeout(ask, AGAIN_MS);
+        try {
+          const answer = await this.api.post(`/arena/rounds/${this.id}/${step}`, body, { signal: abort.signal });
+          if (answered) return;
+          this.offline = false; end(answer, abort);
+        } catch (err) {
+          if (answered) return;
+          if (err.code === 'already_started' && asked.length > 1) return end({});       // an earlier try got there, but its answer didn't get back
+          if (err.status >= 400 && err.status < 500) { this.stop(); end(null); return this.onOver(err.message); }
+          this.offline = true;
+          if (abort === asked.at(-1)) { clearTimeout(next); next = setTimeout(ask, RETRY_MS); }
+        }
+      };
+      ask();
+    });
   }
 
   stop() { this.over = true; }

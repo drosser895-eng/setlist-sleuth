@@ -5,6 +5,7 @@
 const TRAVEL_MS = 1550;               // from the far end to the line
 const FAR = 0.36;                     // how small things are at the far end
 const PASSED_MS = 260;
+const TITLE = 62;                     // px at the top for the song's name, which stays the same size on every screen
 const GRADES = { perfect: 'Perfect', great: 'Great', good: 'Good', missed: 'Miss' };
 const DISPLAY = "700 {}px 'Big Shoulders', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif";
 const font = (px) => DISPLAY.replace('{}', Math.round(px));
@@ -30,7 +31,7 @@ export class Stage {
     const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(2.2e6 / (W * H))));       // sharp, but never more than the slowest phones can fill
     this.canvas.width = Math.round(W * dpr); this.canvas.height = Math.round(H * dpr);
     const u = clamp(Math.min(W / 380, H / 640), 0.62, 1.5);         // size of words and buttons on this screen
-    const lane = Math.min(W * 0.96, 540, H * 0.86) / 3, hitY = H - Math.max(96 * u, H * 0.2), farY = Math.max(150 * u, H * 0.25);
+    const lane = Math.min(W * 0.96, 540, H * 0.86) / 3, hitY = H - Math.max(96 * u, H * 0.2), farY = Math.max(150 * u, H * 0.25, TITLE + 84 * u);
     Object.assign(this, { W, H, dpr, u, lane, cx: W / 2, hitY, farY, endY: (farY - hitY * FAR) / (1 - FAR), puck: lane * 0.4 });
     this.discs = this.palette.lanes.map((colour) => this.#paintDisc(colour));
     this.greyDisc = this.#paintDisc('#8B8178');

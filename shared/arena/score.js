@@ -10,6 +10,7 @@ export const GOOD_MS = 140;
 export const POINTS = { perfect: 100, great: 70, good: 40 };
 export const MAX_MULTIPLIER = 4;
 export const STRAY_COST = 20;             // so drumming on every lane doesn't pay
+export const BOUNCE_MS = 150;             // a finger that lands twice after a hit isn't a mistake
 const COMBO_STEP = 10;
 
 /** What two hands can do. The phone ignores taps beyond this and the server refuses them. */
@@ -57,10 +58,13 @@ export class Judge {
     this.notes = []; this.head = 0;
     this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.perfect = 0; this.great = 0; this.good = 0; this.missed = 0; this.stray = 0;
-    this.errors = [];                       // signed timing of each hit, for spotting machines
+    this.hits = [];                         // [note time, tap time] of each hit, for spotting machines
+    this.lastHit = null;                    // { t, lane } of the last tap that hit
     this.addNotes(notes);
   }
   addNotes(notes) { for (const [t, lane] of notes) this.notes.push({ t, lane, hit: null }); }
+  /** How many ms early (below 0) or late each hit was. */
+  get errors() { return this.hits.map(([note, tap]) => tap - note); }
   get multiplier() { return Math.min(MAX_MULTIPLIER, 1 + Math.floor(this.combo / COMBO_STEP)); }
   /** Marks every note that can no longer be hit at time t as missed. Returns those notes. */
   advance(t) {
@@ -71,24 +75,32 @@ export class Judge {
     }
     return gone;
   }
-  /** Returns { grade: 'perfect'|'great'|'good'|'stray', points, note }. */
+  /**
+   * Returns { grade: 'perfect'|'great'|'good'|'bounce'|'stray', points, note }.
+   * One tap answers one note: a tap in the wrong lane uses up the note it was nearest to, so pressing
+   * every lane at once is only a guess. For a stray, note is the one it used up, or null.
+   */
   tap(t, lane) {
     this.advance(t);
+    let nearest = null;
     for (let i = this.head; i < this.notes.length; i++) {
       const n = this.notes[i];
       if (n.t - GOOD_MS > t) break;
-      if (n.hit || n.lane !== lane) continue;
+      if (n.hit) continue;
       const off = Math.abs(t - n.t);
+      if (n.lane !== lane) { if (!nearest || off < Math.abs(t - nearest.t)) nearest = n; continue; }
       const grade = off <= PERFECT_MS ? 'perfect' : off <= GREAT_MS ? 'great' : 'good';
       const points = POINTS[grade] * this.multiplier;
-      n.hit = grade; this[grade]++; this.score += points; this.errors.push(t - n.t);
+      n.hit = grade; this[grade]++; this.score += points; this.hits.push([n.t, t]); this.lastHit = { t, lane };
       this.maxCombo = Math.max(this.maxCombo, ++this.combo);
       return { grade, points, note: n };
     }
+    if (this.lastHit?.lane === lane && t - this.lastHit.t <= BOUNCE_MS) return { grade: 'bounce', points: 0, note: null };
     this.stray++; this.combo = 0;
+    if (nearest) { nearest.hit = 'missed'; this.missed++; }
     const points = -Math.min(STRAY_COST, this.score);
     this.score += points;
-    return { grade: 'stray', points, note: null };
+    return { grade: 'stray', points, note: nearest };
   }
   /** Ends the round: every note not hit is missed. */
   finish() {
@@ -107,5 +119,5 @@ export class Judge {
 export function scoreRound(notes, inputs) {
   const judge = new Judge(notes);
   for (const [t, lane] of inputs) judge.tap(t, lane);
-  return { ...judge.finish(), errors: judge.errors };
+  return { ...judge.finish(), errors: judge.errors, hits: judge.hits };
 }

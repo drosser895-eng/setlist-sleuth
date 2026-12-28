@@ -102,7 +102,8 @@ export class Game {
     if (t < first - 400) return;                                     // warming up before the first note costs nothing
     const combo = session.judge.combo, r = session.tap(t, lane);
     if (!r) return;
-    if (r.grade === 'stray') { if (combo >= 5) stage.brokeAt = now; return; }
+    if (r.grade === 'bounce') return;
+    if (r.grade === 'stray') { if (r.note) stage.miss(r.note.lane, now, combo >= 5); else if (combo >= 5) stage.brokeAt = now; return; }
     stage.hit(lane, { grade: r.grade, points: r.points, early: r.t < r.note.t }, now);
     if (this.settings.buzz) navigator.vibrate?.(r.grade === 'perfect' ? 14 : 8);
   }

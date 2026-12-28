@@ -16,7 +16,7 @@ export default function Rules() {
       <ul>
         <li>Tap the lane when a note reaches the line. The closer you are, the more it's worth.</li>
         <li>Hit notes in a row and each one is worth more, up to four times as much.</li>
-        <li>A tap when there's no note costs a few points and breaks your run.</li>
+        <li>A tap in the wrong lane loses the nearest note. A tap when there's no note costs a few points and breaks your run.</li>
         <li>In a contest you get 10 tries a day. The contest's page shows how many you have left.</li>
         <li>Your best round is the one that counts. If two scores are the same, whoever got there first is ahead.</li>
       </ul>

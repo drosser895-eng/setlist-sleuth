@@ -49,7 +49,7 @@ test('a contest closed while someone is about to press start', async () => {
 
 test('ten tries a day; lost rounds are free, but only ten of them', async () => {
   const id = await w.contest(song, { to: 5 * 86400_000 }), c = await w.user('keen'), left = async () => (await page(c, id)).triesLeft;
-  const lose = async () => { const { body } = await w.round(c, song, id); await c.post(`/api/arena/rounds/${body.roundId}/start`); w.forward(11_000); return c.post(`/api/arena/rounds/${body.roundId}/beat`, { seq: 1, upTo: 10_900, inputs: [] }); };
+  const lose = async () => { const { body } = await w.round(c, song, id); await c.post(`/api/arena/rounds/${body.roundId}/start`); w.forward(20_100); return c.post(`/api/arena/rounds/${body.roundId}/beat`, { seq: 1, upTo: 19_900, inputs: [] }); };
   assert.equal(await left(), 10);
   const lost = await lose(); assert.match(lost.body.error.message, /10 tries left today/); assert.equal(await left(), 10);
   for (let i = 0; i < 9; i++) await lose();
