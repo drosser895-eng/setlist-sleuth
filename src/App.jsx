@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { createBrowserRouter, useRouteError } from 'react-router-dom';
+import { useRouteError } from 'react-router-dom';
 import Shell from './components/Shell.jsx';
 import { PageBones, Missing } from './components/States.jsx';
 import Home from './pages/Home.jsx';
@@ -24,7 +24,7 @@ function Broken() {
   );
 }
 
-export const router = createBrowserRouter([
+export const routes = [
   {
     element: <Shell />, errorElement: <Broken />, hydrateFallbackElement: <PageBones />,
     children: [
@@ -50,7 +50,7 @@ export const router = createBrowserRouter([
     ],
   },
   { ...page('/arena/play/:videoId', () => import('./pages/Play.jsx')), errorElement: <Broken />, hydrateFallbackElement: <PageBones /> },
-]);
+];
 
 function NotFound() {
   useEffect(() => { document.title = 'Page not found | BlazeTV'; }, []);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import AuthPage from '../components/AuthPage.jsx';
 import { FormError, PasswordField, useSubmit } from '../components/Form.jsx';
@@ -11,9 +11,10 @@ export default function Reset() {
   usePageTitle('Pick a new password');
   const { signedIn } = useAuth();
   const navigate = useNavigate();
-  const [token] = useState(() => new URLSearchParams(window.location.search).get('token') ?? new URLSearchParams(window.location.hash.slice(1)).get('token'));
+  const [params] = useSearchParams();
+  const [token] = useState(params.get('token'));
   // The secret link shouldn't stay in the address bar or the history.
-  useEffect(() => { window.history.replaceState(window.history.state, '', '/reset'); }, []);
+  useEffect(() => { if (params.has('token')) navigate('/reset', { replace: true }); }, [params, navigate]);
   const { busy, error, submit } = useSubmit(async ({ password }) => {
     await api.post('/auth/reset', { token, password });
     signedIn(null);

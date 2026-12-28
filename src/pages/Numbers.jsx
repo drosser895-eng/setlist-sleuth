@@ -20,7 +20,7 @@ export default function Numbers() {
   if (!data) return <PageBones />;
   const { week, total, days, definitions: how, startedAt } = data;
   const started = Boolean(startedAt);
-  const Figure = ({ n, name, note }) => <li>{typeof n === 'number' ? <span className="figure-n">{number(n)}</span> : n}<b>{name}</b><span className="small quiet">{note}</span></li>;
+  const Figure = ({ n, one, name, note }) => <li>{typeof n === 'number' ? <span className="figure-n">{number(n)}</span> : n}<b>{n === 1 ? one : name}</b><span className="small quiet">{note}</span></li>;
 
   return (
     <>
@@ -34,10 +34,10 @@ export default function Numbers() {
         <h2 className="title">This week</h2>
         <p>{how.week}</p>
         <ul className="figures figures-big">
-          <Figure n={week.viewers} name="people watched" note={how.viewers} />
-          <Figure n={week.players} name="people played" note={how.players} />
+          <Figure n={week.viewers} one="person watched" name="people watched" note={how.viewers} />
+          <Figure n={week.players} one="person played" name="people played" note={how.players} />
           <Figure n={week.returnRate === null ? <span className="figure-n figure-words">Too soon to say</span> : <span className="figure-n">{Math.round(week.returnRate * 100)}%</span>} name="of last week's players came back" note={week.returnRate === null ? how.returnRate : `${number(week.returningPlayers)} of them. ${how.returnRate}`} />
-          <Figure n={week.tipClicks} name="tip links opened" note={how.tipClicks} />
+          <Figure n={week.tipClicks} one="tip link opened" name="tip links opened" note={how.tipClicks} />
         </ul>
       </section>
 
@@ -62,13 +62,13 @@ export default function Numbers() {
       <section className="band on-pink">
         <h2 className="title">Since the start</h2>
         <ul className="figures">
-          <Figure n={total.artists} name="artists" note={how.artists} />
-          <Figure n={total.videos} name="videos" note={how.videos} />
-          <Figure n={total.views} name="views" note={how.views} />
-          <Figure n={total.players} name="players" note={how.players} />
-          <Figure n={total.rounds} name="rounds played" note={how.rounds} />
-          <Figure n={total.tipClicks} name="tip links opened" note={how.tipClicks} />
-          <Figure n={total.shares} name="shares" note={how.shares} />
+          <Figure n={total.artists} one="artist" name="artists" note={how.artists} />
+          <Figure n={total.videos} one="video" name="videos" note={how.videos} />
+          <Figure n={total.views} one="view" name="views" note={how.views} />
+          <Figure n={total.players} one="player" name="players" note={how.players} />
+          <Figure n={total.rounds} one="round played" name="rounds played" note={how.rounds} />
+          <Figure n={total.tipClicks} one="tip link opened" name="tip links opened" note={how.tipClicks} />
+          <Figure n={total.shares} one="share" name="shares" note={how.shares} />
         </ul>
       </section>
       <section className="band"><div className="prose"><h2>How we count</h2><p>{how.counting}</p><p>{how.person}</p></div></section>

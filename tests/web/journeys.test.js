@@ -103,6 +103,34 @@ test('the main journeys, on a phone and a laptop', async (t) => {
     assert.deepEqual([...page.faults, ...admin.faults, ...stranger.faults], []);
   });
 
+  await t.test('leaving in the middle of an upload asks first, and the upload can be picked up again', async () => {
+    const page = await site.visitor();
+    await page.goto('/studio/upload');
+    await signUp(page, 'halfway');
+    await page.waitForURL((url) => url.pathname === '/studio/upload');
+    let letGo; const held = new Promise((resolve) => { letGo = resolve; });
+    await page.route('**/api/videos/*/file*', async (route) => { await held; await route.continue().catch(() => {}); });
+    await page.locator('input[type=file]').setInputFiles(file);
+    await page.getByLabel('Song title').fill('Half a Song');
+    await page.getByLabel('Kind of music').selectOption({ label: 'Pop' });
+    await page.getByLabel(/This is mine to share/).check();
+    await button(page, 'Upload it').click();
+    await button(page, 'Pause').waitFor();
+    await page.locator('.tabs').getByRole('link', { name: 'Arena' }).click();
+    await button(page, 'Stay and finish').click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    assert.equal(new URL(page.url()).pathname, '/studio/upload');
+    await page.locator('.tabs').getByRole('link', { name: 'You' }).click();
+    await button(page, 'Leave for now').click();
+    await page.waitForURL((url) => url.pathname === '/studio');
+    letGo();
+    await link(page, 'Carry on').click();
+    await page.locator('input[type=file]').setInputFiles(file);
+    await button(page, 'Upload it').or(button(page, 'Carry on uploading')).first().click();
+    await heading(page, 'We have it').waitFor();
+    assert.deepEqual(page.faults, []);
+  });
+
   await t.test('someone reports a stolen video and an admin takes it down', async () => {
     const page = await site.visitor(), admin = await site.visitor({ device: LAPTOP, as: boss });
     await page.goto(`/v/${song.id}`);

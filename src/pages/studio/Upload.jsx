@@ -3,6 +3,7 @@ import { Link, useBlocker, useSearchParams } from 'react-router-dom';
 import { FormError } from '../../components/Form.jsx';
 import { CheckIcon, UploadIcon } from '../../components/Icons.jsx';
 import ShareButton from '../../components/ShareButton.jsx';
+import Sheet from '../../components/Sheet.jsx';
 import VideoFields, { readVideoFields } from '../../components/VideoFields.jsx';
 import { useAuth } from '../../lib/auth.jsx';
 import { fileSize } from '../../lib/format.js';
@@ -35,10 +36,8 @@ export default function Upload() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [sending]);
   const blocker = useBlocker(sending);
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm('Your video is still uploading. Leave now? You can carry on later from Your studio.')) blocker.proceed(); else blocker.reset();
-  }, [blocker]);
+  const leaving = blocker.state === 'blocked';
+  useEffect(() => { if (leaving && !sending) blocker.proceed(); }, [leaving, sending]);       // it finished while we were asking
 
   const send = async (event) => {
     event.preventDefault();
@@ -59,7 +58,9 @@ export default function Upload() {
     setSent(null); setPaused(at);
   };
 
-  if (video) return <Sent video={video} user={user} />;
+  const startOver = () => { setVideo(null); setFile(null); setPaused(null); started.current = null; };
+
+  if (video) return <Sent video={video} user={user} onStartOver={startOver} />;
   const again = Boolean(unfinished || started.current);
   return (
     <form className="stack narrow" onSubmit={send}>
@@ -94,20 +95,28 @@ export default function Upload() {
         {paused !== null && again && <p className="note" role="status"><b>Stopped at {Math.floor(paused * 100)}%.</b> What was sent is safe with us.</p>}
         <button className="btn btn-red btn-wide">{again ? 'Carry on uploading' : 'Upload it'}</button>
       </>)}
+      <Sheet open={leaving && sending} onClose={() => { if (blocker.state === 'blocked') blocker.reset(); }} title="Leave while it's uploading?">
+        <div className="stack">
+          <p className="lead">Your video isn't all here yet. If you leave, you can carry on later from your studio.</p>
+          <button type="button" className="btn btn-wide" onClick={() => blocker.reset()}>Stay and finish</button>
+          <button type="button" className="btn btn-soft btn-wide" onClick={() => blocker.proceed()}>Leave for now</button>
+        </div>
+      </Sheet>
     </form>
   );
 }
 
 /** After the last byte: follows the video until people can watch it. */
-function Sent({ video: first, user }) {
+function Sent({ video: first, user, onStartOver }) {
   const { data, reload } = useApi('/me/videos');
   const video = data?.videos.find((v) => v.id === first.id) ?? first;
   useLive(reload, video.status === 'processing' ? 3000 : 10_000, ['processing', 'review'].includes(video.status));
+  useEffect(() => { window.scrollTo(0, 0); }, []);          // the button that brought us here is far down the form
   const { text } = statusOf(video);
   const playable = Boolean(video.streamUrl);
   const steps = [['It arrived', true], ['Ready to play', playable], ['Public', video.status === 'live']];
   if (video.status === 'failed') {
-    return <div className="stack narrow"><h1 className="title">That didn't work</h1><p className="alert" role="alert">{text}</p><Link className="btn" to="/studio/upload" reloadDocument>Try another file</Link></div>;
+    return <div className="stack narrow"><h1 className="title">That didn't work</h1><p className="alert" role="alert">{text}</p><button type="button" className="btn" onClick={onStartOver}>Try another file</button></div>;
   }
   return (
     <div className="stack narrow">
