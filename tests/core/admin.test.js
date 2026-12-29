@@ -81,6 +81,17 @@ test('admin', async (t) => {
     assert.equal(all.filter((r) => r.status === 200).length, 1);
   });
 
+  await t.test('someone deletes their account the moment an admin acts on it: the admin still gets a proper answer', async () => {
+    const { tx } = s.db;
+    for (const act of [(v) => `videos/${v}/remove`, () => 'users/gone/mark-test']) {
+      const gone = await s.user('gone'), v = await addVideo(s.db, gone, { status: 'live' });
+      s.db.tx = async (fn) => { s.db.tx = tx; const out = await tx(fn); await s.db.query('delete from users where id=$1', [gone.user.id]); return out; };
+      const r = await boss.post(`/api/admin/${act(v)}`); s.db.tx = tx;
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const again = await boss.post(`/api/admin/${act(v)}`); assert.equal(again.status, 404);
+    }
+  });
+
   await t.test('acting on a report takes the video down; dismissing leaves it', async () => {
     const v = await addVideo(s.db, mia), report = async () => (await fan.post('/api/reports', { target: 'video', targetId: v, reason: 'copyright', claimant: { name: 'Lee', email: 'l@e.xx', work: 'Song', statement: true } })).body.id;
     const status = async () => (await s.db.one('select status from videos where id=$1', [v])).status;

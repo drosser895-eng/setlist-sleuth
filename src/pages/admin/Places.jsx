@@ -76,7 +76,7 @@ function Place({ place: p, onDone }) {
         <dt>Score</dt><dd>{number(p.score)}</dd>
         <dt>Accuracy</dt><dd>{percent(p.accuracy)}</dd>
         {round.spread !== null && <><dt>Spread of the hits</dt><dd>{ms(round.spread)}</dd><dt>On average</dt><dd>{ms(Math.abs(round.average))} {round.average < 0 ? 'early' : 'late'}</dd></>}
-        <dt>Our timing check</dt><dd>{ODD[round.odd]}</dd>
+        <dt>Our timing check</dt><dd>{round.odd === 'a little' && round.review === 'flagged' ? 'A little odd' : ODD[round.odd]}</dd>
         <dt>Rounds in this contest</dt><dd>{number(player.here)}</dd>
         <dt>Most alike to this one</dt><dd>{player.alike === null ? 'No other round to compare' : `${Math.round(player.alike * 100)}%`}</dd>
         <dt>All their rounds</dt><dd>{number(player.rounds)}{player.refused > 0 && `, ${number(player.refused)} refused`}{player.flagged > 0 && `, ${number(player.flagged)} waiting for a check`}</dd>

@@ -90,7 +90,7 @@ const roundsOf = (rows) => rows.map((r) => r.roundId);
 
 /** Rounds that began before the end and could still send their last taps. They don't count, but nobody wins while someone plays. */
 export const stillPlaying = async (t, id, now) => (await t.one(`select count(*) as n from rounds where contest_id = $1 and status = 'playing'
-  and started_at + make_interval(secs => (committed_ms + $3) / 1000.0) >= $2`, [id, now, MAX_LAG_MS])).n;
+  and started_at + make_interval(secs => (committed_ms + $3) / 1000.0) >= $2 and started_at <= $2::timestamptz + make_interval(secs => $3 / 1000.0)`, [id, now, MAX_LAG_MS])).n;
 
 /**
  * Names the winners: saves the final board and closes the contest. Only a person may set this off, and only once the time

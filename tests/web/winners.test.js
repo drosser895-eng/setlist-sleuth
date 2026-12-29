@@ -46,6 +46,7 @@ test('a contest is over: an admin checks the top places on one screen and names 
 
   await fan.reload();
   await fan.getByText('June Park won with 58,450.').waitFor();
+  await fan.getByText('Theo came second and Ada Lind came third.').waitFor();
   await heading(fan, 'Final board').waitFor();
   assert.deepEqual([...fan.faults, ...admin.faults].filter((f) => !/status of 404/.test(f)), []);
   if (process.env.SHOTS) {

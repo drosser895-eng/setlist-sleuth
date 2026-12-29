@@ -49,7 +49,7 @@ function whyOver(round, now) {
   if (!round.video_id) return GONE;
   if (round.chart_now !== round.chart_version) return CHANGED;
   if (round.status === 'ready' && now - round.created_at > READY_MS) return WAITED;
-  if (round.status === 'playing' && now - round.started_at - round.committed_ms > MAX_LAG_MS) return LOST;
+  if (round.status === 'playing' && (now - round.started_at - round.committed_ms > MAX_LAG_MS || round.started_at - now > MAX_LAG_MS)) return LOST;   // started later than now: the server's clock was put back
   return null;
 }
 const voidRound = (t, id, reason) => t.query(`update rounds set status = 'void', void_reason = $2 where id = $1 and status in ('ready','playing')`, [id, reason]);
@@ -77,7 +77,7 @@ async function withRound({ db, clock }, id, who, work, { shared = false } = {}) 
 /** Closes rounds nobody came back to. One that is locked is being played or deleted right now, so it is left alone. */
 const sweep = (db, now) => db.query(`update rounds set status = 'void', void_reason = case when status = 'ready' then $2 else $3 end
   where id in (select id from rounds where (status = 'ready' and created_at < $1::timestamptz - make_interval(secs => $4))
-     or (status = 'playing' and started_at < $1::timestamptz - make_interval(secs => (committed_ms + $5) / 1000.0)) for update skip locked)`,
+     or (status = 'playing' and (started_at < $1::timestamptz - make_interval(secs => (committed_ms + $5) / 1000.0) or started_at > $1::timestamptz + make_interval(secs => $5 / 1000.0))) for update skip locked)`,
   [now, WAITED, LOST, READY_MS / 1000, MAX_LAG_MS]);
 
 /* ---------- contests ---------- */

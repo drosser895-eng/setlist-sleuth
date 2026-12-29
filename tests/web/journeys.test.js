@@ -81,9 +81,10 @@ test('the main journeys, on a phone and a laptop', async (t) => {
     await button(page, 'Close').click();
 
     await page.setViewportSize({ width: 844, height: 390 });                       // the phone on its side
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => { document.querySelector('.watch h1').textContent = 'A title that needs two lines'; window.scrollTo(0, 0); });
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/watch-sideways.png` });
     const tabs = await page.locator('.tabs').boundingBox();
-    for (const part of [heading(page, 'Low Tide'), button(page, 'Tip mara'), link(page, 'Play it as a game')]) {
+    for (const part of [heading(page, 'A title that needs two lines'), button(page, 'Tip mara'), button(page, 'Share'), link(page, 'Play it as a game')]) {
       const at = await part.boundingBox();
       assert.ok(at.y + at.height <= tabs.y + 1, `${await part.innerText()} is in sight`);
     }

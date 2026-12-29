@@ -151,6 +151,18 @@ test('a round being finished holds the naming back, whatever the clocks say', as
   assert.deepEqual((await shown(other)).board, []);
 });
 
+test('a round started while the clock was a day ahead never holds a contest up, or counts', async () => {
+  const [artist, ann, ben] = await people('art', 'ann', 'ben'), song = await w.song(artist, { durationMs: 12_000 }), id = await w.contest(song, { to: 48 * HOUR });
+  const good = await begin(ann, song, id); w.forward(12_000); await good.finish(); await act(good.roundId, 'clear');
+  w.forward(24 * HOUR); const odd = await begin(ben, song, id); w.forward(-24 * HOUR);
+  assert.equal((await boss.post(`/api/admin/contests/${id}/end`)).status, 200);
+  assert.equal((await boss.get(`/api/admin/contests/${id}/places`)).body.playing, 0);
+  assert.equal((await nameWinners(id)).status, 200);
+  assert.match((await odd.finish()).body.error.message, /lost touch/);
+  assert.deepEqual(placed((await shown(id)).board), [ann.user.handle]);
+  await everyWinnerWasCleared();
+});
+
 test('the database itself refuses a winner nobody cleared', async () => {
   const { id, rounds, players } = await ended(['ann', 'ben'], 1), at = new Date(w.time.ms);
   const place = (i, more) => ({ userId: players[i].user.id, roundId: rounds[i], review: 'cleared', score: 1, at, ...more });

@@ -89,8 +89,9 @@ export default function routes(ctx) {
   for (const action of Object.keys(VIDEO_ACTIONS)) {
     router.post(`/admin/videos/:id/${action}`, async (req, res) => {
       const id = uuidParam(req.params.id), reason = reasonOf(req);
-      await db.tx((tx) => changeVideo(tx, req.user.id, id, action, reason));
-      res.json({ video: toMyVideo(await db.one(`${videoSelect()} where v.id=$1`, [id])) });
+      // Read before the locks go: a moment later the owner may have deleted it.
+      const video = await db.tx(async (tx) => { await changeVideo(tx, req.user.id, id, action, reason); return tx.one(`${videoSelect()} where v.id=$1`, [id]); });
+      res.json({ video: toMyVideo(video) });
     });
   }
 
@@ -173,8 +174,8 @@ export default function routes(ctx) {
   };
   for (const [action, change] of Object.entries(userActions)) {
     router.post(`/admin/users/:handle/${action}`, async (req, res) => {
-      const { id } = await onUser(req, action, async (tx, user) => { await change(tx, user, req.user.id); });
-      res.json({ user: toAdminUser(await db.one(`${ADMIN_USER_SQL} where u.id=$1`, [id])) });
+      const changed = await onUser(req, action, async (tx, user) => { await change(tx, user, req.user.id); return tx.one(`${ADMIN_USER_SQL} where u.id=$1`, [user.id]); });
+      res.json({ user: toAdminUser(changed) });
     });
   }
   router.post('/admin/users/:handle/reset-link', async (req, res) => {

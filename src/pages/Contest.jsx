@@ -23,7 +23,7 @@ export default function Contest() {
   const { contest, board, me, triesLeft } = data;
   const { video, state } = contest;
   const practice = video && `/arena/play/${video.id}`;
-  const winner = contest.winners?.[0];
+  const [winner, second, third] = contest.winners ?? [];
 
   return (
     <>
@@ -35,7 +35,7 @@ export default function Contest() {
           {video && <p className="lead">Play <Link to={`/v/${video.id}`}>{video.title}</Link> by <Link to={`/a/${video.artist.handle}`}>{video.artist.displayName}</Link>. The highest score wins.</p>}
           {state === 'open' && <p className="contest-clock"><span>Ends in</span><Countdown to={contest.endsAt} onEnd={reload} /></p>}
           {state === 'upcoming' && <p className="contest-clock"><span>Starts in</span><Countdown to={contest.startsAt} onEnd={reload} /></p>}
-          {state === 'closed' && <p className="lead"><b>{winner ? `${winner.displayName} won with ${number(winner.score)}.` : 'This contest is over. Nobody got on the board.'}</b></p>}
+          {state === 'closed' && <p className="lead"><b>{winner ? `${winner.displayName} won with ${number(winner.score)}.` : 'This contest is over. Nobody got on the board.'}</b>{second && ` ${second.displayName} came second${third ? ` and ${third.displayName} came third` : ''}.`}</p>}
           {state === 'checking' && <p className="lead"><b>Being checked.</b> Time is up, and nobody has won yet.</p>}
           {state === 'cancelled' && <p className="alert">{contest.note ?? 'This contest was called off.'}{video && ' You can still play the song for fun.'}</p>}
           <div className="row">
