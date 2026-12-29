@@ -68,6 +68,7 @@ async function finish(ctx, id, { info }, attempt) {
   if (!listed.length) await writeMaster(dir, info, ready);
   const bytes = await tidy(dir);
   return async (t) => {
+    await t.query('select 1 from users where id = (select user_id from videos where id = $1) for no key update', [id]);   // people before videos, as in contests.js
     const row = await t.one(`update videos v set qualities = $2, stored_bytes = $3, status_reason = null,
         status = case when $4 and not a.trusted then 'review' else 'live' end,
         published_at = case when $4 and not a.trusted then null else now() end

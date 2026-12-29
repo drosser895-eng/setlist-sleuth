@@ -1,5 +1,5 @@
 import { alike, LIMIT, mean, spreadOf } from './machine.js';
-import { placesToCheck, possiblePlaces, toContest, videosById } from './contests.js';
+import { standings, stillPlaying, toContest, videosById } from './contests.js';
 
 const ROUNDS_COMPARED = 100;            // of a player's in one contest
 
@@ -7,9 +7,9 @@ const ROUNDS_COMPARED = 100;            // of a player's in one contest
 export async function contestPlaces(ctx, id, now) {
   const { db } = ctx, row = await db.one('select * from contests where id = $1', [id]);
   if (!row) return null;
-  const top = (await possiblePlaces(db, row)).slice(0, 10), toCheck = placesToCheck(top);
+  const { possible, toCheck } = await standings(db, row), top = possible.slice(0, 10), playing = await stillPlaying(db, id, now);
   const contest = await toContest(ctx, row, (await videosById(db, [row.video_id])).get(row.video_id) ?? null, now);
-  return { contest, toCheck, canName: contest.state === 'checking' && toCheck === 0, places: await Promise.all(top.map((p) => place(db, id, p))) };
+  return { contest, toCheck, playing, canName: contest.state === 'checking' && !toCheck && !playing, places: await Promise.all(top.map((p) => place(db, id, p))) };
 }
 
 async function place(db, contestId, { rank, userId, roundId, handle, displayName, score, accuracy, at, review }) {

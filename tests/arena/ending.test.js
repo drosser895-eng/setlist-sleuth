@@ -28,8 +28,9 @@ async function settle(id) {
 test('no contest has a winner until a person says so, however long it takes', async () => {
   const [artist, ann, ben, cat, dan] = await people('art', 'ann', 'ben', 'cat', 'dan'), song = await w.song(artist), id = await w.contest(song);
   const rounds = []; for (const [who, score] of [[ann, 900], [ben, 800], [cat, 700], [dan, 600]]) rounds.push(await finished(who, song, id, score));
-  assert.match((await boss.post(`/api/admin/contests/${id}/close`)).body.error.message, /^Check the 3 rounds at the top/);
+  assert.match((await nameWinners(id)).body.error.message, /still open/);
   w.forward(3 * 86400_000);
+  assert.match((await nameWinners(id)).body.error.message, /^Check the 3 rounds at the top/);
   const { contest, board } = (await page(id)).body;
   assert.deepEqual([contest.state, contest.winners, names(board).length], ['checking', undefined, 4]);
   assert.equal((await w.client().get('/api/arena')).body.contests.find((c) => c.id === id).state, 'checking');

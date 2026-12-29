@@ -24,7 +24,7 @@ export default function Places() {
   if (error?.status === 404) return <Missing title="No contest here"><Link to="/admin/contests">See all contests</Link></Missing>;
   if (error) return <ErrorState error={error} onRetry={reload} what="the top places" />;
   if (!data) return <PageBones />;
-  const { contest, places, toCheck, canName } = data, { state } = contest;
+  const { contest, places, toCheck, playing, canName } = data, { state } = contest;
   return (
     <>
       <p><Link to="/admin/contests">All contests</Link></p>
@@ -32,7 +32,8 @@ export default function Places() {
       <p className="lead">{state === 'closed' ? 'The winners are named.'
         : state !== 'checking' ? `This contest is ${state === 'open' ? `still open until ${dateTime(contest.endsAt)}` : state === 'upcoming' ? 'not open yet' : 'cancelled'}, so there are no winners to name.`
           : toCheck > 0 ? `Nobody wins until a person has cleared the first three places. ${count(toCheck, 'place')} still ${toCheck === 1 ? 'needs' : 'need'} your answer.`
-            : places.length ? 'The first three places are cleared. You can name the winners.' : 'Nobody got on the board. You can finish the contest without a winner.'} <Link to={`/arena/c/${contest.id}`}>See the public page</Link></p>
+            : playing > 0 ? 'Someone is still finishing a round. Wait a minute, then load this page again.'
+              : places.length ? 'The first three places are cleared. You can name the winners.' : 'Nobody got on the board. You can finish the contest without a winner.'} <Link to={`/arena/c/${contest.id}`}>See the public page</Link></p>
       {state === 'checking' && <button type="button" className="btn places-name" disabled={!canName} onClick={() => setNaming(true)}>Name the winners</button>}
       <Guide />
       <ol className="places">{places.map((p) => <Place key={p.round?.id ?? `left ${p.rank}`} place={p} onDone={reload} />)}</ol>

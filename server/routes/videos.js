@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import express from 'express';
-import { CALLED_OFF_BY_ARTIST, songGone } from '../arena/contests.js';
+import { CALLED_OFF_BY_ARTIST, holdContests, songGone } from '../arena/contests.js';
 import { requireUser, saveVisitor, visitorCookie } from '../lib/auth.js';
 import { ApiError, badRequest, conflict, notFound, tooMany } from '../lib/errors.js';
 import { countCaps } from '../lib/countcaps.js';
@@ -272,6 +272,7 @@ export default function routes(ctx) {
   router.delete('/videos/:id', requireUser, async (req, res) => {
     const id = uuidParam(req.params.id, GONE);
     await db.tx(async (t) => {
+      await holdContests(t, { videoId: id });
       if (!(await t.one('select 1 from videos where id = $1 and user_id = $2 and deleted_at is null for update', [id, req.user.id]))) throw notFound(GONE);
       await refuseDuringContest(t, id, 'delete it');
       await songGone(t, [id], { now: new Date(clock.now()), note: CALLED_OFF_BY_ARTIST });

@@ -6,7 +6,7 @@ import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
 import { dropSession, endSession, hashPassword, newToken, readCookies, requireUser, sha256, startSession, verifyPassword, visitorId } from '../lib/auth.js';
 import { checkNewPassword } from '../lib/passwords.js';
 import { loadMe } from '../lib/shapes.js';
-import { CALLED_OFF_BY_ARTIST, leaveResults, songGone } from '../arena/contests.js';
+import { CALLED_OFF_BY_ARTIST, leaveResults, songGone, withContests } from '../arena/contests.js';
 import { deleteVideoFiles } from '../media/storage.js';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -147,15 +147,16 @@ export default function routes(ctx) {
 
   router.delete('/me', requireUser, passwordTries, async (req, res) => {
     await confirmPassword(req, bodyOf(req).password, 'password');
-    const videos = await db.tx(async (tx) => {
+    const now = new Date(clock.now());
+    const videos = await db.tx((tx) => withContests(tx, { userId: req.user.id }, { now }, async (contests) => {
       await tx.query('select 1 from users where id=$1 for update', [req.user.id]);      // no new video can start while we list them
       const rows = await tx.many('select id from videos where user_id=$1', [req.user.id]);
-      await songGone(tx, rows.map((v) => v.id), { now: new Date(clock.now()), note: CALLED_OFF_BY_ARTIST });
-      await leaveResults(tx, req.user.id);
+      await songGone(tx, rows.map((v) => v.id), { now, note: CALLED_OFF_BY_ARTIST });
+      await leaveResults(tx, contests, req.user.id);
       await tx.query('delete from videos where user_id=$1', [req.user.id]);             // before the account, so rounds still know whose song it was
       await tx.query('delete from users where id=$1', [req.user.id]);
       return rows;
-    });
+    }));
     for (const { id } of videos) await deleteVideoFiles(config, id).catch((err) => console.error(`could not delete the files of video ${id}:`, err));
     await endSession(ctx, req, res);
     res.status(204).end();

@@ -3,11 +3,10 @@ import { ApiError, badRequest, conflict, forbidden, notFound, signInNeeded } fro
 import { countedUser, PUBLIC_VIDEO_SQL } from '../lib/shapes.js';
 import { dealNotes, LANES, scoreRound, tapAllowed } from '../../shared/arena/score.js';
 import { looksFor } from '../../shared/arena/looks.js';
-import { contestState, placeInContest, placeOnVideo } from './contests.js';
+import { contestState, MAX_LAG_MS, placeInContest, placeOnVideo, shareContest } from './contests.js';
 import { checkTiming, checkTogether, errorsOf } from './machine.js';
 
 export const LEAD_MS = 8_000;          // how far ahead of the server's clock notes are shown
-export const MAX_LAG_MS = 20_000;      // how old an unsent tap may be: a slow start and a tunnel. Waiting shows nobody more notes
 const EARLY_MS = 150;                  // two clocks never agree to the last millisecond
 const READY_MS = 10 * 60_000;          // how long a round waits for its player to press start
 export const TRIES_A_DAY = 10;
@@ -55,25 +54,30 @@ function whyOver(round, now) {
 }
 const voidRound = (t, id, reason) => t.query(`update rounds set status = 'void', void_reason = $2 where id = $1 and status in ('ready','playing')`, [id, reason]);
 
-/** Runs work(t, round, now) under the round's lock. A round that is over is saved as void before the player hears about it. */
-async function withRound({ db, clock }, id, who, work) {
+/**
+ * Runs work(t, round, now, contest) under the round's lock. A round that is over is saved as void before the player hears
+ * about it. shared: also hold its contest, player and song, for work that goes further than the round itself.
+ */
+async function withRound({ db, clock }, id, who, work, { shared = false } = {}) {
   const out = await db.tx(async (t) => {
+    const of = shared && await t.one('select contest_id, user_id, video_id from rounds where id = $1', [id]);
+    const contest = of ? await shareContest(t, { contestId: of.contest_id, userId: of.user_id, videoId: of.video_id }) : null;
     const round = await lockRound(t, id, who);
     const now = new Date(clock.now());                             // read after the lock: waiting for it takes time too
     if (round.status !== 'finished') {
       const reason = whyOver(round, now);
       if (reason) { await voidRound(t, id, reason); return { reason: reason + await triesNote(t, round, now) }; }
     }
-    return { value: await work(t, round, now) };
+    return { value: await work(t, round, now, contest) };
   });
   if (out.reason) throw over(out.reason);
   return out.value;
 }
 
-/** Closes rounds nobody came back to. */
+/** Closes rounds nobody came back to. One that is locked is being played or deleted right now, so it is left alone. */
 const sweep = (db, now) => db.query(`update rounds set status = 'void', void_reason = case when status = 'ready' then $2 else $3 end
-  where (status = 'ready' and created_at < $1::timestamptz - make_interval(secs => $4))
-     or (status = 'playing' and started_at < $1::timestamptz - make_interval(secs => (committed_ms + $5) / 1000.0))`,
+  where id in (select id from rounds where (status = 'ready' and created_at < $1::timestamptz - make_interval(secs => $4))
+     or (status = 'playing' and started_at < $1::timestamptz - make_interval(secs => (committed_ms + $5) / 1000.0)) for update skip locked)`,
   [now, WAITED, LOST, READY_MS / 1000, MAX_LAG_MS]);
 
 /* ---------- contests ---------- */
@@ -116,7 +120,9 @@ export async function createRound({ db, clock }, { user, visitor, videoId, conte
   const now = new Date(clock.now());
   await sweep(db, now);
   return db.tx(async (t) => {
+    await shareContest(t, { contestId });
     await t.query('select pg_advisory_xact_lock(hashtextextended($1, 30))', [user?.id ?? visitor]);
+    await shareContest(t, { userId: user?.id, videoId });
     const chart = await t.one(`select c.* from charts c join videos v on v.id = c.video_id join users a on a.id = v.user_id
       where v.id = $1 and v.allow_arena and v.arena_ready and ${PUBLIC_VIDEO_SQL}`, [videoId]);
     if (!chart) throw notFound("That song isn't in the Arena. Pick another one.");
@@ -134,15 +140,12 @@ export async function createRound({ db, clock }, { user, visitor, videoId, conte
 }
 
 export function startRound(ctx, id, who) {
-  return withRound(ctx, id, who, async (t, round, now) => {
+  return withRound(ctx, id, who, async (t, round, now, c) => {
     if (round.status !== 'ready') throw new ApiError(409, 'already_started', 'This round has already started. Start a new one.');
-    if (round.contest_id) {
-      const c = await t.one('select * from contests where id = $1', [round.contest_id]);
-      if (contestState(c, now) !== 'open' || tooLate(c, round.duration_ms, now)) throw conflict('This contest ended before you pressed start. You can still play the song for fun.');
-    }
+    if (c && (contestState(c, now) !== 'open' || tooLate(c, round.duration_ms, now))) throw conflict('This contest ended before you pressed start. You can still play the song for fun.');
     await t.query(`update rounds set status = 'playing', started_at = $2 where id = $1`, [id, now]);
     return {};
-  });
+  }, { shared: true });
 }
 
 /** Checks new taps against the round and the clock. Throws on anything a fair phone never sends. */
@@ -188,7 +191,7 @@ const BEST_SCORE_SQL = `select max(score) as best from rounds where user_id = $1
  */
 export async function finishRound(ctx, id, who, { upTo, inputs }, countGuest = () => true) {
   const sent = digest([upTo, inputs]);
-  const round = await withRound(ctx, id, who, async (t, r, now) => {
+  const round = await withRound(ctx, id, who, async (t, r, now, contest) => {
     if (r.status === 'finished') {
       if (r.last_beat.sent !== sent) throw conflict('This round is already finished.');
       return r;
@@ -213,10 +216,12 @@ export async function finishRound(ctx, id, who, { upTo, inputs }, countGuest = (
     }
     const uncounted = !r.user_id && result.score > 0
       && !countGuest(!await t.one(`select 1 from rounds where visitor_id = $1 and user_id is null and status = 'finished' and score > 0 and not uncounted limit 1`, [r.visitor_id]));
+    // Two servers' clocks differ a little. Once a contest is over, a round is late, whatever this clock says.
+    const at = contest && contestState(contest, now) !== 'open' ? new Date(Math.max(now, +contest.ends_at + 1)) : now;
     return t.one(`update rounds set status = 'finished', finished_at = $2, inputs = $3, committed_ms = $4, score = $5, accuracy = $6, max_combo = $7,
         review = $8, review_reason = $9, last_beat = $10, steadiness = $11, uncounted = $12, errors = $13 where id = $1 returning *`,
-      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence, uncounted, JSON.stringify(errorsOf(notes, hits))]);
-  });
+      [id, at, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence, uncounted, JSON.stringify(errorsOf(notes, hits))]);
+  }, { shared: true });
   const answer = { result: round.last_beat.result, ...(await standing(ctx.db, round)) };
   if (round.contest_id) answer.triesLeft = await triesLeft(ctx.db, round.contest_id, round.user_id, new Date(ctx.clock.now()));
   return answer;

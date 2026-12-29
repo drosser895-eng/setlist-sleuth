@@ -160,6 +160,8 @@ test('admin', async (t) => {
     assert.equal((await edit({ videoId: video })).status, 409);
     assert.equal((await edit({ endsAt: inDays(4) })).status, 200);
     const round = await addRound(s.db, { user: fan, video: other, contest_id: c.id, at: new Date(clock.now()), review: 'flagged' });
+    assert.match(errorOf(await boss.post(`/api/admin/contests/${c.id}/close`)).message, /still open/);
+    assert.equal((await boss.post(`/api/admin/contests/${c.id}/end`)).body.contest.state, 'checking');
     assert.match(errorOf(await boss.post(`/api/admin/contests/${c.id}/close`)).message, /Check the round/);
     await boss.post(`/api/admin/rounds/${round}/clear`);
     assert.equal((await boss.post(`/api/admin/contests/${c.id}/close`)).body.contest.state, 'closed');

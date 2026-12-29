@@ -41,9 +41,11 @@ test('who and when: guests, artists, admins, the wrong song, before, after and c
   assert.equal(await status(c, song, id), 201); assert.equal(await status(artist, song), 201, 'artists can still play for fun');
 });
 
-test('a contest closed while someone is about to press start', async () => {
+test('a contest ended and closed while someone is about to press start', async () => {
   const id = await w.contest(song), c = await w.user('slow'), { body } = await w.round(c, song, id);
-  await w.db.tx((t) => closeContest(t, id, new Date(w.time.ms)));
+  const close = () => w.db.tx((t) => closeContest(t, id, new Date(w.time.ms)));
+  assert.deepEqual(await close(), { open: true }, 'nobody wins while it is open');
+  await w.db.query('update contests set ends_at=$2 where id=$1', [id, new Date(w.time.ms)]); assert.deepEqual(await close(), { winners: [] });
   assert.equal((await c.post(`/api/arena/rounds/${body.roundId}/start`)).status, 409);
 });
 
@@ -62,7 +64,7 @@ test('ten tries a day; lost rounds are free, but only ten of them', async () => 
 });
 
 test('closing: once, and only when every round that could win is cleared', async () => {
-  const id = await w.contest(song), now = new Date(w.time.ms), users = await Promise.all(['w1', 'w2', 'w3', 'w4', 'w5'].map((n) => w.user(`${n}_c`)));
+  const id = await w.contest(song, { to: 0 }), now = new Date(w.time.ms), users = await Promise.all(['w1', 'w2', 'w3', 'w4', 'w5'].map((n) => w.user(`${n}_c`)));
   const add = (u, score, review, secs = 0) => w.db.query(`insert into rounds(user_id,video_id,contest_id,seed,chart_version,status,finished_at,score,accuracy,max_combo,review) values ($1,$2,$3,'00',1,'finished',$4,$5,1,1,$6)`, [u.user.id, song, id, new Date(+now - 9000 + secs * 1000), score, review]);
   await add(users[0], 100, 'none', 2); await add(users[1], 100, 'cleared', 1); await add(users[2], 900, 'flagged'); await add(users[3], 800, 'refused'); await add(users[4], 50, 'none'); await add(artist, 5000, 'none');
   const close = () => w.db.tx((t) => closeContest(t, id, now)), clear = (u) => w.db.query(`update rounds set review='cleared' where contest_id=$1 and user_id=$2`, [id, u.user.id]);
