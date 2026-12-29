@@ -18,11 +18,11 @@ export default function Studio() {
     <>
       <header className="band on-pink studio-head">
         <p className="title">{user.displayName}</p>
-        <nav className="chips" aria-label="Your studio">
+        <nav className="chips" aria-label="You">
           <NavLink className="chip" end to="/studio">Videos</NavLink>
           <NavLink className="chip" to="/studio/tips">Tip links</NavLink>
           <NavLink className="chip" to="/studio/profile">Your page</NavLink>
-          <NavLink className="chip" to="/studio/looks">Arena looks</NavLink>
+          <NavLink className="chip" to="/studio/looks">Game colors</NavLink>
           <NavLink className="chip" to="/studio/account">Account</NavLink>
           {user.role === 'admin' && <NavLink className="chip" to="/admin">Admin</NavLink>}
         </nav>

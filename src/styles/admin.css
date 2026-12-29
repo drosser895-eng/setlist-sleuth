@@ -14,3 +14,14 @@
 .admin .search-box { margin: 0 0 14px; }
 .two { display: grid; gap: 16px; }
 @media (min-width: 560px) { .two { grid-template-columns: 1fr 1fr; } }
+.places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 22px; margin-top: 28px; }
+.places h2 { font-size: 1.7rem; overflow-wrap: anywhere; }
+.guide { margin-top: 24px; }
+.guide summary { font-weight: 700; cursor: pointer; }
+.guide .facts { max-width: 46em; }
+.place-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
+.place-facts dd { font-weight: 700; text-align: right; }
+.places-name { margin-top: 18px; }
+.timing { width: 100%; background: var(--paper); fill: var(--ink); }
+.timing-beat { stroke: var(--blue); stroke-width: 1.5; }
+.timing-miss { stroke: var(--red); stroke-width: 2; }

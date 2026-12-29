@@ -5,7 +5,8 @@ import { requireAdmin } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { DEFAULT_CONTEST_RULES } from '../lib/contestrules.js';
 import { PUBLIC_VIDEO_SQL, toMyVideo, videoSelect } from '../lib/shapes.js';
-import { CALLED_OFF_BY_US, allContests, closeContest, contestState, refreshResults, roundsWaiting, songGone } from '../arena/contests.js';
+import { CALLED_OFF_BY_US, allContests, closeContest, contestState, holdContests, refreshResults, songGone } from '../arena/contests.js';
+import { contestPlaces } from '../arena/places.js';
 import { createResetLink } from './auth.js';
 
 const DAY = 86_400_000;
@@ -18,8 +19,8 @@ const VIDEO_ACTIONS = {
   restore: { from: ['removed', 'rejected'], to: 'live', no: "That video can't be put back. Only removed or rejected videos can." },
 };
 const ROUND_ACTIONS = {
-  clear: { from: ['flagged', 'refused'], to: 'cleared', no: "That round isn't waiting for a check." },
-  // Also works on rounds nobody flagged, because a person checks the top of the board before a prize is given.
+  // Both also work on rounds nobody flagged, because a person checks the top of the board before anyone wins.
+  clear: { from: ['none', 'flagged', 'refused'], to: 'cleared', no: 'That round was already cleared.' },
   refuse: { from: ['none', 'flagged', 'cleared'], to: 'refused', no: 'That round was already refused.' },
 };
 
@@ -38,13 +39,14 @@ export default function routes(ctx) {
   const reasonOf = (req) => text(bodyOf(req).reason, 'reason', { max: 500, label: 'The reason' });
 
   router.get('/admin/queue', async (_req, res) => {
-    const [videos, reports, rounds, counts] = await Promise.all([
+    const [videos, reports, rounds, contests, counts] = await Promise.all([
       db.many(`${videoSelect()} where v.status='review' and a.banned_at is null order by v.created_at limit 100`),
       db.many(`select r.*, t.handle as target_handle, t.display_name as target_name from reports r
         left join users t on r.target='artist' and t.id=r.target_id where r.status='open' order by r.created_at limit 100`),
       db.many(`select r.id,r.score,r.accuracy,r.review_reason,r.created_at,r.video_id,v.title as video_title,u.handle,u.display_name,c.id as contest_id,c.title as contest_title
         from rounds r left join videos v on v.id=r.video_id left join users u on u.id=r.user_id left join contests c on c.id=r.contest_id
         where r.review='flagged' order by r.created_at limit 100`),
+      db.many(`select id,title,ends_at from contests where status='scheduled' and ends_at<=$1 order by ends_at`, [now()]),
       db.one(`select (select count(*) from videos v join users a on a.id=v.user_id where v.status='review' and a.banned_at is null) as videos,
         (select count(*) from reports where status='open') as reports, (select count(*) from rounds where review='flagged') as rounds`),
     ]);
@@ -59,6 +61,7 @@ export default function routes(ctx) {
         id: r.id, video: r.video_id ? { id: r.video_id, title: r.video_title } : null, handle: r.handle, displayName: r.display_name, score: r.score, accuracy: r.accuracy,
         reviewReason: r.review_reason, contest: r.contest_id ? { id: r.contest_id, title: r.contest_title } : null, createdAt: r.created_at,
       })),
+      contests: contests.map((c) => ({ id: c.id, title: c.title, endsAt: c.ends_at })),
       counts,
     });
   });
@@ -110,12 +113,13 @@ export default function routes(ctx) {
     router.post(`/admin/rounds/:id/${action}`, async (req, res) => {
       const id = uuidParam(req.params.id), reason = reasonOf(req);
       await db.tx(async (tx) => {
+        await holdContests(tx, { roundId: id });
         const round = await tx.one(`select review,score from rounds where id=$1 and status='finished' and user_id is not null for update`, [id]);
         if (!round) throw notFound();
         if (!from.includes(round.review)) throw conflict(no);
         await tx.query('update rounds set review=$2 where id=$1', [id, to]);
         await audit(tx, req.user.id, `round.${action}`, `round:${id}`, { from: round.review, score: round.score, reason });
-        await refreshResults(tx, { roundId: id }, req.user.id);
+        await refreshResults(tx, { roundId: id }, req.user.id, now());
       });
       res.json({ id, review: to });
     });
@@ -159,8 +163,9 @@ export default function routes(ctx) {
   for (const [action, change] of Object.entries(userActions)) {
     router.post(`/admin/users/:handle/${action}`, async (req, res) => {
       const { id } = await onUser(req, action, async (tx, user) => {
+        await holdContests(tx, { userId: user.id });
         await change(tx, user, req.user.id);
-        await refreshResults(tx, { userId: user.id }, req.user.id);
+        await refreshResults(tx, { userId: user.id }, req.user.id, now());
       });
       res.json({ user: toAdminUser(await db.one(`${ADMIN_USER_SQL} where u.id=$1`, [id])) });
     });
@@ -238,7 +243,7 @@ export default function routes(ctx) {
     if (!Object.keys(changes).length) throw badRequest('Nothing to change was sent.');
     await db.tx(async (tx) => {
       const c = await openContest(tx, id);
-      if (c.ends_at <= now()) throw conflict("That contest is over, so it can't change. Close it to make the winners final.");
+      if (c.ends_at <= now()) throw conflict("That contest is over, so it can't change. Check the top places, then name the winners.");
       if (c.starts_at <= now()) {
         if (changes.videoId && changes.videoId !== c.video_id) throw conflict("People may already be playing, so the video can't change now. Cancel this contest and make a new one.", 'videoId');
         if (changes.startsAt && +changes.startsAt !== +c.starts_at) throw conflict("This contest has started, so its start time can't change.", 'startsAt');
@@ -257,12 +262,27 @@ export default function routes(ctx) {
     await db.tx(async (tx) => {
       const c = await openContest(tx, id);
       if (c.starts_at > now()) throw conflict("That contest hasn't started. Cancel it instead.");
-      const n = await roundsWaiting(tx, id);
-      if (n) throw conflict(`Check the ${n === 1 ? 'round' : `${n} rounds`} waiting in the queue first, so the winners are right.`);
-      await closeContest(tx, id, now());
-      await audit(tx, req.user.id, 'contest.close', `contest:${id}`, { endsAt: c.ends_at });
+      const { toCheck, winners } = await closeContest(tx, id, now());
+      if (toCheck) throw conflict(`Check the ${toCheck === 1 ? 'round' : `${toCheck} rounds`} at the top of the board first. Nobody can be named a winner until a person has cleared their round.`);
+      await audit(tx, req.user.id, 'contest.close', `contest:${id}`, { winners });
     });
     await sendContest(res, 200, id);
+  });
+  /** Stops the playing early. The winners are named later, by /close. */
+  router.post('/admin/contests/:id/end', async (req, res) => {
+    const id = uuidParam(req.params.id);
+    await db.tx(async (tx) => {
+      const state = contestState(await openContest(tx, id), now());
+      if (state !== 'open') throw conflict(state === 'upcoming' ? "That contest hasn't started. Cancel it instead." : 'That contest is over already. Check the top places, then name the winners.');
+      const { from } = await tx.one(`update contests set ends_at=$2 where id=$1 returning (select ends_at from contests where id=$1) as from`, [id, now()]);
+      await audit(tx, req.user.id, 'contest.end', `contest:${id}`, { from });
+    });
+    await sendContest(res, 200, id);
+  });
+  router.get('/admin/contests/:id/places', async (req, res) => {
+    const found = await contestPlaces(ctx, uuidParam(req.params.id), now());
+    if (!found) throw notFound("We couldn't find that contest.");
+    res.json(found);
   });
   router.post('/admin/contests/:id/cancel', async (req, res) => {
     const id = uuidParam(req.params.id), reason = reasonOf(req);

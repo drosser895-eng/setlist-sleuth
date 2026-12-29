@@ -5,7 +5,7 @@
 const TRAVEL_MS = 1550;               // from the far end to the line
 const FAR = 0.36;                     // how small things are at the far end
 const PASSED_MS = 260;
-const TITLE = 62;                     // px at the top for the song's name, which stays the same size on every screen
+const TOP = 62;                       // px at the top for the button that leaves the game
 const GRADES = { perfect: 'Perfect', great: 'Great', good: 'Good', missed: 'Miss' };
 const DISPLAY = "700 {}px 'Big Shoulders', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif";
 const font = (px) => DISPLAY.replace('{}', Math.round(px));
@@ -31,7 +31,7 @@ export class Stage {
     const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(2.2e6 / (W * H))));       // sharp, but never more than the slowest phones can fill
     this.canvas.width = Math.round(W * dpr); this.canvas.height = Math.round(H * dpr);
     const u = clamp(Math.min(W / 380, H / 640), 0.62, 1.5);         // size of words and buttons on this screen
-    const lane = Math.min(W * 0.96, 540, H * 0.86) / 3, hitY = H - Math.max(96 * u, H * 0.2), farY = Math.max(150 * u, H * 0.25, TITLE + 84 * u);
+    const lane = Math.min(W * 0.96, 540, H * 0.86) / 3, hitY = H - Math.max(96 * u, H * 0.2), farY = Math.max(150 * u, H * 0.25, TOP + 84 * u);
     Object.assign(this, { W, H, dpr, u, lane, cx: W / 2, hitY, farY, endY: (farY - hitY * FAR) / (1 - FAR), puck: lane * 0.4 });
     this.discs = this.palette.lanes.map((colour) => this.#paintDisc(colour));
     this.greyDisc = this.#paintDisc('#8B8178');
@@ -239,7 +239,8 @@ export class Stage {
   #score(now, judge, progress) {
     const { c, u, W, cx, lane, palette: p } = this, left = Math.max(14 * u, cx - lane * 1.5), right = Math.min(W - 14 * u, cx + lane * 1.5), y = this.farY - 34 * u;
     this.shownScore = this.calm || Math.abs(judge.score - this.shownScore) < 4 ? judge.score : this.shownScore + (judge.score - this.shownScore) * 0.28;
-    c.textAlign = 'left'; this.#text(whole.format(Math.round(this.shownScore)), left, y, 50 * u, p.text, true, 'left');
+    c.fillStyle = this.ink; c.globalAlpha = 0.8; c.fillRect(0, 0, W, y + 26 * u); c.globalAlpha = 1;             // the song's picture is too busy to read a score on
+    this.#text(whole.format(Math.round(this.shownScore)), left, y, 50 * u, p.text, true, 'left');
     const m = judge.multiplier, bw = 58 * u, bh = 42 * u, x = right - bw, broke = now - this.brokeAt < 300;
     if (m > 1 || broke) {
       c.fillStyle = broke ? this.bad : m === 4 ? p.glow : p.line; c.beginPath(); c.moveTo(x, y - bh + 6 * u); c.lineTo(x + bw, y - bh + 2 * u); c.lineTo(x + bw - 3 * u, y + 5 * u); c.lineTo(x + 3 * u, y + 8 * u); c.fill();

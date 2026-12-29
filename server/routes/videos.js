@@ -8,7 +8,8 @@ import express from 'express';
 import { CALLED_OFF_BY_ARTIST, songGone } from '../arena/contests.js';
 import { requireUser, saveVisitor, visitorCookie } from '../lib/auth.js';
 import { ApiError, badRequest, conflict, notFound, tooMany } from '../lib/errors.js';
-import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
+import { countCaps } from '../lib/countcaps.js';
+import { rateLimit } from '../lib/ratelimit.js';
 import { ARTIST_COLUMNS_SQL, PUBLIC_VIDEO_SQL, VIDEO_COLUMNS_SQL, VIDEO_FROM_SQL, toArtist, toMyVideo, toVideo } from '../lib/shapes.js';
 import { bodyOf, integer, oneOf, pageParams, text, uuidParam } from '../lib/validate.js';
 import { deleteVideoFiles, sourcePath, videoDir } from '../media/storage.js';
@@ -93,24 +94,11 @@ export default function routes(ctx) {
     const at = clock.now();
     return `${at}.${await sign(`${videoId}.${visitor}.${at}`)}`;
   }
-  /**
-   * Anyone can throw away the cookie and look like a new visitor, so new views are also capped by address: plenty for
-   * a home or a cafe, useless for stuffing the count. Addresses stay in memory and are never written down.
-   */
-  const DAY = 24 * 3600_000;
-  const caps = [
-    { limiter: createLimiter(ctx, { max: 15, windowMs: 60_000 }), key: (address) => address },
-    { limiter: createLimiter(ctx, { max: 200, windowMs: DAY }), key: (address) => address },
-    { limiter: createLimiter(ctx, { max: 20, windowMs: DAY }), key: (address, id) => `${address} ${id}` },
-  ];
+  // Plenty for a home or a cafe, useless for stuffing the count.
+  const caps = countCaps(ctx, [{ max: 15, windowMs: 60_000 }, { max: 200 }, { max: 20, each: true }]);
   async function countView(req, id, visitor) {
-    const address = addressKey(req);
-    const taken = [];
-    const giveBack = () => taken.forEach(({ limiter, key }) => limiter.refund(key(address, id)));
-    for (const cap of caps) {
-      taken.push(cap);
-      if (cap.limiter.take(cap.key(address, id))) return giveBack();
-    }
+    const giveBack = caps.take(req, id);
+    if (!giveBack) return;
     await saveVisitor(ctx, req, visitor);
     const { rowCount } = await db.query(`insert into views (visitor_id, video_id, day, at)
       values ($1, $2, (to_timestamp($3 / 1000.0) at time zone 'utc')::date, to_timestamp($3 / 1000.0)) on conflict do nothing`, [visitor, id, clock.now()]);

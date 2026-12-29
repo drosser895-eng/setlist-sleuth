@@ -11,7 +11,7 @@ export default function Audit() {
   return (
     <>
       <h1 className="title">History</h1>
-      <p>Everything admins did, and every contest that closed or changed by itself, newest first. Nothing here can be changed or deleted.</p>
+      <p>Everything admins did, and every contest that changed because someone left, newest first. Nothing here can be changed or deleted.</p>
       {data.entries.length === 0 && <p className="lead">Nothing yet.</p>}
       <ul className="lines">
         {data.entries.map((e) => (

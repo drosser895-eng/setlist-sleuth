@@ -14,7 +14,7 @@ function headline({ accuracy, maxCombo, missed, stray }) {
   return maxCombo >= 5 ? `${maxCombo} in a row. Go again` : 'The next one will feel easier';
 }
 
-export default function Results({ answer, offBeat, video, contestId, user, onAgain, onExit, onSignUp, onShare, onFixTiming, onCheckTiming }) {
+export default function Results({ answer, offBeat, video, contestId, user, look, onLook, onAgain, onExit, onSignUp, onShare, onFixTiming, onCheckTiming }) {
   const { result: r, ranked, rank, best, underReview, newLooks, wouldRank, triesLeft } = answer;
   const top = useRef(null), [fixed, setFixed] = useState(false);
   useEffect(() => { top.current.focus({ preventScroll: true }); }, []);
@@ -33,7 +33,7 @@ export default function Results({ answer, offBeat, video, contestId, user, onAga
       {ranked && <p className="arena-strip"><b>Number {number(rank)}</b> {place}{best > r.score ? `, with your best of ${number(best)}` : ''}</p>}
       {user && !ranked && !underReview && <p className="arena-strip">{r.score === 0 ? (r.maxCombo > 0 ? TOO_MANY_TAPS : 'A round needs at least one hit to go on the board.') : contestId ? "This round isn't on the contest board, but it was fun." : "This account doesn't show on public boards."}</p>}
       {!user && <p className="arena-strip">{r.score === 0 && r.maxCombo > 0 ? TOO_MANY_TAPS : wouldRank ? <><b>That would be number {number(wouldRank)}</b> on this song. Sign up and your next round counts.</> : 'This was practice. Sign up and your next round counts.'}</p>}
-      {newLooks.map((id) => <p key={id} className="arena-strip arena-new"><b>You opened the {LOOKS.find((l) => l.id === id)?.name} look.</b> Pick it in your studio, under Arena looks.</p>)}
+      {newLooks.map((id) => <p key={id} className="arena-strip arena-new"><span>You won a new color style for the game: <b>{LOOKS.find((l) => l.id === id)?.name}</b></span>{look === id ? <span role="status">It's on. Play again to see it.</span> : <button type="button" className="btn btn-small" onClick={() => onLook(id)}>Use it</button>}</p>)}
 
       <dl className="arena-facts">
         <div><dt>Accuracy</dt><dd>{(r.accuracy / 100).toFixed(r.accuracy % 100 ? 1 : 0)}%</dd></div>

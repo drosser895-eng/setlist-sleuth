@@ -167,6 +167,7 @@ test('admin', async (t) => {
     const over = (await make({ startsAt: inDays(0), endsAt: inDays(1) })).body.contest.id;
     clock.forward(1.1 * 86400_000);
     assert.equal((await boss.patch(`/api/admin/contests/${over}`, { endsAt: inDays(5) })).status, 409, 'a finished contest cannot be reopened');
+    assert.equal((await boss.get('/api/admin/contests')).body.contests.find((x) => x.id === over).state, 'checking', 'nothing is final until an admin says so');
     assert.equal((await boss.post(`/api/admin/contests/${over}/close`)).body.contest.state, 'closed');
     const second = (await make({ startsAt: inDays(1), endsAt: inDays(2) })).body.contest.id;
     assert.equal((await boss.post(`/api/admin/contests/${second}/cancel`)).body.contest.state, 'cancelled');

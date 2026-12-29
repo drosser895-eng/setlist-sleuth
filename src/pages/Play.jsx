@@ -1,10 +1,10 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Toasts, toast } from '../components/Toast.jsx';
 import { ErrorState, Missing } from '../components/States.jsx';
 import { useAuth, withNext } from '../lib/auth.jsx';
 import { number } from '../lib/format.js';
-import { chosenLook } from '../lib/look.js';
+import { chooseLook, chosenLook } from '../lib/look.js';
 import { share } from '../lib/share.js';
 import { useApi } from '../lib/useApi.js';
 import { usePageTitle } from '../lib/usePageTitle.js';
@@ -16,6 +16,7 @@ export default function Play() {
   const contestId = useSearchParams()[0].get('contest') ?? undefined;
   const { user, refresh } = useAuth();
   const navigate = useNavigate();
+  const [look, setLook] = useState(null);                       // picked just now, on the result page
   const { data, error, reload } = useApi(`/videos/${videoId}`);
   const video = data?.video;
   usePageTitle(video ? `Play ${video.title}` : 'Play');
@@ -30,7 +31,7 @@ export default function Play() {
       <h1 className="sr">Play {video.title} by {video.artist.displayName}</h1>
       <Suspense fallback={<Wait />}>
         <ArenaGame
-          video={video} contestId={user ? contestId : undefined} user={user} look={chosenLook(user?.looks)}
+          video={video} contestId={user ? contestId : undefined} user={user} look={look ?? chosenLook(user?.looks)} onLook={(id) => { chooseLook(id); setLook(id); }}
           onDone={() => { if (user) refresh(); }}
           onExit={() => navigate(contestId ? `/arena/c/${contestId}` : '/arena')}
           onSignUp={() => navigate(withNext('/signup', here))}

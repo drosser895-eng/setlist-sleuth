@@ -8,7 +8,7 @@ before(async () => { w = await startWorld(); artist = await w.user('star'); song
 after(() => w.stop());
 const page = async (client, id) => (await client.get(`/api/arena/contests/${id}`)).body;
 
-test('a contest from start to finish: play, rank, freeze, winners', async () => {
+test('a contest from start to finish: play, rank, freeze, being checked', async () => {
   const id = await w.contest(song, { to: 600_000, prize: 'A guitar' }), a = await w.user('ada'), b = await w.user('ben');
   const first = (await play(w, a, { videoId: song, contestId: id, how: person({ seed: 1, wobble: 40, miss: 0.3 }) })).answer;
   assert.deepEqual([first.ranked, first.rank, first.best], [true, 1, first.result.score]);
@@ -24,7 +24,7 @@ test('a contest from start to finish: play, rank, freeze, winners', async () => 
   assert.equal((await w.round(a, song, id)).status, 409);
   await w.db.query(`insert into rounds(user_id,video_id,contest_id,seed,chart_version,status,finished_at,score,accuracy,max_combo) values ($1,$2,$3,'00',1,'finished',$4,99999,1,1)`, [a.user.id, song, id, new Date(w.time.ms)]);
   const done = await page(w.client(), id);
-  assert.equal(done.contest.state, 'closed'); assert.deepEqual(done.contest.winners.map((r) => r.handle), ['ben', 'ada']); assert.equal(done.board[0].handle, 'ben');
+  assert.equal(done.contest.state, 'checking'); assert.equal(done.contest.winners, undefined); assert.deepEqual(done.board.map((r) => r.handle), ['ben', 'ada']);
   assert.deepEqual([done.me, done.triesLeft], [null, null]);
 });
 
@@ -61,12 +61,16 @@ test('ten tries a day; lost rounds are free, but only ten of them', async () => 
   w.forward(86400_000); assert.equal(await left(), 10); assert.equal((await w.round(c, song, id)).status, 201);
 });
 
-test('closing: once, and only cleared or untouched rounds win', async () => {
+test('closing: once, and only when every round that could win is cleared', async () => {
   const id = await w.contest(song), now = new Date(w.time.ms), users = await Promise.all(['w1', 'w2', 'w3', 'w4', 'w5'].map((n) => w.user(`${n}_c`)));
   const add = (u, score, review, secs = 0) => w.db.query(`insert into rounds(user_id,video_id,contest_id,seed,chart_version,status,finished_at,score,accuracy,max_combo,review) values ($1,$2,$3,'00',1,'finished',$4,$5,1,1,$6)`, [u.user.id, song, id, new Date(+now - 9000 + secs * 1000), score, review]);
   await add(users[0], 100, 'none', 2); await add(users[1], 100, 'cleared', 1); await add(users[2], 900, 'flagged'); await add(users[3], 800, 'refused'); await add(users[4], 50, 'none'); await add(artist, 5000, 'none');
-  assert.equal((await w.db.tx((t) => closeContest(t, id, now))).status, 'closed');
-  assert.equal(await w.db.tx((t) => closeContest(t, id, now)), null);
+  const close = () => w.db.tx((t) => closeContest(t, id, now)), clear = (u) => w.db.query(`update rounds set review='cleared' where contest_id=$1 and user_id=$2`, [id, u.user.id]);
+  assert.deepEqual(await close(), { toCheck: 2 });
+  await w.db.query(`update rounds set review='refused' where contest_id=$1 and review='flagged'`, [id]);
+  await clear(users[0]); assert.deepEqual(await close(), { toCheck: 1 });
+  await clear(users[4]); assert.equal((await close()).winners.length, 3);
+  assert.equal(await close(), null);
   assert.deepEqual((await contestBoard(w.db, id, { limit: 10 })).map((r) => [r.rank, r.handle]), [[1, 'w2_c'], [2, 'w1_c'], [3, 'w5_c']]);
   assert.deepEqual((await page(w.client(), id)).contest.winners.map((r) => r.handle), ['w2_c', 'w1_c', 'w5_c']);
 });

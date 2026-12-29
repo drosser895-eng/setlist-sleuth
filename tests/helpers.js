@@ -9,6 +9,14 @@ import { loadConfig } from '../server/config.js';
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL || 'postgres://blaze:blaze@localhost:5432/blaze_dev';
 
+/** Postgres's own clean-up process can hold a database for a moment. */
+export async function dropDb(db, name) {
+  for (let tries = 1; ; tries++) {
+    try { return await db.query(`drop database if exists ${name} with (force)`); }
+    catch (err) { if (tries === 10) throw err; await new Promise((ok) => setTimeout(ok, 200)); }
+  }
+}
+
 /** A real server on a random port with its own empty database. Always `await t.stop()`. */
 export async function startTestServer({ env = {}, clock, mailer } = {}) {
   const name = `blaze_test_${crypto.randomBytes(6).toString('hex')}`;
@@ -38,10 +46,7 @@ export async function startTestServer({ env = {}, clock, mailer } = {}) {
     async stop() {
       server.closeAllConnections(); await new Promise((ok) => server.close(ok));
       await db.close();
-      for (let tries = 1; ; tries++) {            // Postgres's own clean-up process can hold a database for a moment
-        try { await admin.query(`drop database ${name} with (force)`); break; }
-        catch (err) { if (tries === 10) throw err; await new Promise((ok) => setTimeout(ok, 200)); }
-      }
+      await dropDb(admin, name);
       await admin.close();
       await fs.rm(mediaDir, { recursive: true, force: true });
     },

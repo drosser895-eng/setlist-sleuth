@@ -43,7 +43,7 @@ function Loaded({ video, artist, more, viewToken, onChange }) {
   const tall = video.height > video.width;
 
   return (
-    <>
+    <div className="watch-page">
       <div className="stage on-ink">
         <div className="stage-box" data-tall={tall || undefined}>
           <Suspense fallback={<img src={video.posterUrl} alt="" />}>
@@ -59,7 +59,7 @@ function Loaded({ video, artist, more, viewToken, onChange }) {
           <div className="watch-actions">
             {canTip && <TipButton artist={artist} className="watch-tip" shareProps={shareProps} />}
             <ShareButton {...shareProps} className={canTip ? 'btn-soft' : 'watch-tip'} />
-            {video.arena && <Link className="btn btn-blue" to={`/arena/play/${video.id}`}><ArenaIcon />Play this song in the Arena</Link>}
+            {video.arena && <Link className="btn btn-blue" to={`/arena/play/${video.id}`}><ArenaIcon />Play it as a game</Link>}
           </div>
           {!canTip && <p className="small quiet">{mine ? <>Fans can't tip you yet. <Link to="/studio/tips">Add your tip link</Link>.</> : `${artist.displayName} hasn't added a tip link yet. Sharing this video is the best way to help right now.`}</p>}
           <div className="watch-about">
@@ -71,13 +71,13 @@ function Loaded({ video, artist, more, viewToken, onChange }) {
         {user?.role === 'admin' && <Suspense fallback={null}><AdminVideo video={video} onChange={onChange} /></Suspense>}
         {more.length > 0 && <aside className="watch-more"><h2 className="title">Watch next</h2><VideoGrid videos={more} /></aside>}
       </div>
-    </>
+    </div>
   );
 }
 
 function WatchBones() {
   return (
-    <div aria-busy="true"><span className="sr" role="status">Loading the video</span>
+    <div className="watch-page" aria-busy="true"><span className="sr" role="status">Loading the video</span>
       <div className="stage on-ink"><div className="stage-box" /></div>
       <div className="band watch"><div className="watch-main stack"><Bone w="80%" h={40} /><Bone w="50%" /><Bone h={54} /><Bone h={54} /></div><div className="watch-more"><GridBones n={3} /></div></div>
     </div>

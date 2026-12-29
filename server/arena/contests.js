@@ -6,17 +6,17 @@ import { countedUser, PUBLIC_VIDEO_SQL, toVideo, videoSelect } from '../lib/shap
  * Banned people, staff and test accounts are left out, except that a test account ($2) sees itself.
  * Equal scores: whoever got there first is ahead.
  */
-const RANKED_SQL = (where) => `with best as (select distinct on (r.user_id) r.user_id, r.score, r.accuracy, r.max_combo, r.finished_at, r.id
-    from rounds r where ${where} and r.status = 'finished' and r.review in ('none','cleared') and r.user_id is not null and r.score > 0
+const RANKED_SQL = (where, reviews = `'none','cleared'`) => `with best as (select distinct on (r.user_id) r.user_id, r.score, r.accuracy, r.max_combo, r.finished_at, r.id, r.review
+    from rounds r where ${where} and r.status = 'finished' and r.review in (${reviews}) and r.user_id is not null and r.score > 0
     order by r.user_id, r.score desc, r.finished_at, r.id),
   ranked as (select b.*, u.handle, u.display_name, row_number() over (order by b.score desc, b.finished_at, b.id) as rank
     from best b join users u on u.id = b.user_id where u.banned_at is null and u.role <> 'admin' and (${countedUser('u')} or u.id = $2))`;
 
-async function ranked(db, where, id, { limit = 50, viewer = null, only = null } = {}) {
-  const rows = await db.many(`${RANKED_SQL(where)} select * from ranked where $3::uuid is null or user_id = $3 order by rank limit $4`, [id, viewer, only, limit]);
-  return rows.map((r) => ({ userId: r.user_id, rank: r.rank, handle: r.handle, displayName: r.display_name, score: r.score, accuracy: r.accuracy, maxCombo: r.max_combo, at: r.finished_at }));
+async function ranked(db, where, id, { limit = 50, viewer = null, only = null, reviews } = {}) {
+  const rows = await db.many(`${RANKED_SQL(where, reviews)} select * from ranked where $3::uuid is null or user_id = $3 order by rank limit $4`, [id, viewer, only, limit]);
+  return rows.map((r) => ({ userId: r.user_id, rank: r.rank, handle: r.handle, displayName: r.display_name, score: r.score, accuracy: r.accuracy, maxCombo: r.max_combo, at: r.finished_at, roundId: r.id, review: r.review }));
 }
-const toRow = ({ userId: _, ...row }) => row;
+const toRow = ({ userId: _u, roundId: _r, review: _w, ...row }) => row;
 const board = async (...args) => (await ranked(...args)).map(toRow);
 
 const ON_VIDEO = 'r.video_id = $1';
@@ -31,35 +31,42 @@ export const placeInContest = async (db, contestId, userId) => (await contestBoa
 
 /* ---------- ending a contest: every function here runs inside the caller's transaction ---------- */
 
-const SAVED_ROWS = 1000;                // far past anyone who could win; places below are worked out when asked for
-async function results(t, id) {
-  const { players } = await t.one(`${RANKED_SQL(IN_CONTEST)} select count(*) as players from ranked`, [id, null]);
-  return { players, board: await ranked(t, IN_CONTEST, id, { limit: SAVED_ROWS }) };
+const SAVED_ROWS = 1000;                // far past anyone who could win
+const CAN_WIN = 3;
+/** Puts back the places of people who deleted their account after the winners were named: their rounds are gone. */
+const withLeft = (rows, saved) => [...rows, ...(saved?.board.filter((r) => !r.userId) ?? [])]
+  .sort((a, b) => b.score - a.score || Date.parse(a.at) - Date.parse(b.at)).map((r, i) => ({ ...r, rank: i + 1 }));
+
+/** Who would be where if every round a person hasn't decided about turned out fine. contest: its row. */
+export const possiblePlaces = async (t, contest) =>
+  withLeft(await ranked(t, IN_CONTEST, contest.id, { limit: 10, reviews: `'none','cleared','flagged'` }), contest.results);
+/** How many of the places that could win still need a person to look at them. */
+export const placesToCheck = (places) => places.slice(0, CAN_WIN).filter((p) => p.userId && p.review !== 'cleared').length;
+
+async function results(t, contest) {
+  const { players } = await t.one(`${RANKED_SQL(IN_CONTEST)} select count(*) as players from ranked`, [contest.id, null]);
+  const board = withLeft(await ranked(t, IN_CONTEST, contest.id, { limit: SAVED_ROWS }), contest.results);
+  return { players: players + board.filter((r) => !r.userId).length, board };
 }
 const saveResults = (t, id, saved) => t.query('update contests set results = $2 where id = $1', [id, saved]);
+const winnersOf = (saved) => saved.board.slice(0, CAN_WIN).map((r) => r.roundId);
 
-/** Saves the final board. Rounds that finish later don't count. Returns the closed row, or null if it wasn't open to close. */
+/**
+ * Names the winners: saves the final board and closes the contest. Only a person may set this off, and only once a person
+ * has cleared every place that could win. Returns { toCheck } if some still wait, otherwise { winners }: their rounds.
+ */
 export async function closeContest(t, id, now = new Date()) {
-  const row = await t.one(`update contests set status = 'closed', closed_at = $2 where id = $1 and status = 'scheduled' returning *`, [id, now]);
-  if (row) await saveResults(t, id, await results(t, id));
-  return row;
+  const contest = await t.one(`select * from contests where id = $1 and status = 'scheduled' for update`, [id]);
+  if (!contest) return null;
+  const toCheck = placesToCheck(await possiblePlaces(t, contest));
+  if (toCheck) return { toCheck };
+  const saved = await results(t, contest);
+  await t.query(`update contests set status = 'closed', closed_at = $2, results = $3 where id = $1`, [id, now, saved]);
+  return { winners: winnersOf(saved) };
 }
 
-/** Rounds a person still has to look at before this contest's winners are certain. */
+/** Rounds we set aside that a person still has to look at. */
 const WAITING_SQL = (id) => `(select count(*) from rounds r join users u on u.id = r.user_id where r.contest_id = ${id} and r.review = 'flagged' and u.banned_at is null)`;
-export const roundsWaiting = async (t, id) => (await t.one(`select ${WAITING_SQL('$1')} as n`, [id])).n;
-
-/** Closes contests whose time is up, unless a round still waits for a check. Two servers may run this at once. */
-export async function closeEndedContests(db, now) {
-  const minuteAgo = new Date(now - 60_000);                         // rounds that finished in the last second are saved by then
-  for (const { id } of await db.many(`select c.id from contests c where c.status = 'scheduled' and c.ends_at <= $1 and ${WAITING_SQL('c.id')} = 0`, [minuteAgo])) {
-    await db.tx(async (t) => {
-      if (!await t.one(`select 1 from contests where id = $1 and status = 'scheduled' for update skip locked`, [id]) || await roundsWaiting(t, id)) return;
-      await closeContest(t, id, new Date(now));
-      await audit(t, null, 'contest.close', `contest:${id}`, { why: 'The end time passed.' });
-    });
-  }
-}
 
 export const CALLED_OFF_BY_ARTIST = 'The artist took this song down, so the contest was called off.';
 export const CALLED_OFF_BY_US = 'This song was taken down, so the contest was called off.';
@@ -77,16 +84,23 @@ export async function songGone(t, videoIds, { now, note, adminId = null }) {
   }
 }
 
-/** Works out saved results again after an admin's decision about a round or a person. People who left keep their place. */
-export async function refreshResults(t, { roundId = null, userId = null }, adminId) {
-  const closed = await t.many(`select id, results from contests where results is not null
-    and id in (select contest_id from rounds where id = $1 or user_id = $2) for update`, [roundId, userId]);
-  for (const c of closed) {
-    const fresh = JSON.parse(JSON.stringify(await results(t, c.id))), left = c.results.board.filter((r) => !r.userId);
-    const rows = [...fresh.board, ...left].sort((a, b) => b.score - a.score || Date.parse(a.at) - Date.parse(b.at)).map((r, i) => ({ ...r, rank: i + 1 }));
-    const top = (list) => list.slice(0, 3).map((r) => r.userId);
-    await saveResults(t, c.id, { players: fresh.players + left.length, board: rows });
-    if (top(rows).join() !== top(c.results.board).join()) await audit(t, adminId, 'contest.winners-changed', `contest:${c.id}`, { from: top(c.results.board), to: top(rows) });
+const CONTESTS_OF = '(select contest_id from rounds where id = $1 or user_id = $2)';
+/** Call it before changing a round or a person, so nobody names the winners from the old board at the same moment. */
+export const holdContests = (t, { roundId = null, userId = null }) => t.query(`select 1 from contests where id in ${CONTESTS_OF} order by id for update`, [roundId, userId]);
+
+/**
+ * Works out saved results again after an admin's decision about a round or a person. If someone nobody has checked moves
+ * up to a place that wins, the contest goes back to being checked until the winners are named again.
+ */
+export async function refreshResults(t, { roundId = null, userId = null }, adminId, now) {
+  for (const c of await t.many(`select * from contests where results is not null and id in ${CONTESTS_OF}`, [roundId, userId])) {
+    const saved = JSON.parse(JSON.stringify(await results(t, c))), change = { from: winnersOf(c.results), to: winnersOf(saved) };
+    await saveResults(t, c.id, saved);
+    if (c.status !== 'closed') continue;
+    if (placesToCheck(await possiblePlaces(t, c))) {
+      await t.query(`update contests set status = 'scheduled', ends_at = least(ends_at, closed_at), closed_at = null, reopened_at = $2 where id = $1`, [c.id, now]);
+      await audit(t, adminId, 'contest.reopen', `contest:${c.id}`, { ...change, why: 'Someone nobody has checked moved up to a winning place.' });
+    } else if (change.from.join() !== change.to.join()) await audit(t, adminId, 'contest.winners-changed', `contest:${c.id}`, change);
   }
 }
 /** Takes the name off someone's places in finished contests. Call it before their account is deleted. */
@@ -103,23 +117,24 @@ export async function leaveResults(t, userId) {
 
 /* ---------- showing contests ---------- */
 
+/** 'checking': the time is up, and a person is looking at the top scores before the winners are named. */
 export function contestState(contest, now) {
   if (contest.status !== 'scheduled') return contest.status;
-  return now < contest.starts_at ? 'upcoming' : now < contest.ends_at ? 'open' : 'closed';
+  return now < contest.starts_at ? 'upcoming' : now < contest.ends_at ? 'open' : 'checking';
 }
 
-async function toContest({ db, config }, c, video, now) {
+export async function toContest({ db, config }, c, video, now) {
   const state = contestState(c, now), saved = c.results;
   const players = saved ? saved.players : (await db.one(`${RANKED_SQL(IN_CONTEST)} select count(*) as players from ranked`, [c.id, null])).players;
   return {
     id: c.id, title: c.title, sponsor: c.sponsor, prize: config.prizesApproved ? c.prize : null, rules: c.rules,
     startsAt: c.starts_at, endsAt: c.ends_at, state, video, players,
-    ...(state === 'closed' ? { final: c.status === 'closed', winners: saved ? saved.board.slice(0, 3).map(toRow) : await contestBoard(db, c.id, { limit: 3 }) } : {}),
+    ...(state === 'closed' ? { winners: (saved?.board ?? []).slice(0, CAN_WIN).map(toRow) } : {}),
     ...(state === 'cancelled' ? { note: c.note } : {}),
   };
 }
 
-const videosById = async (db, ids) => new Map((await db.many(`${videoSelect()} where v.id = any($1) and ${PUBLIC_VIDEO_SQL}`, [ids])).map((v) => [v.id, toVideo(v)]));
+export const videosById = async (db, ids) => new Map((await db.many(`${videoSelect()} where v.id = any($1) and ${PUBLIC_VIDEO_SQL}`, [ids])).map((v) => [v.id, toVideo(v)]));
 
 /** Everything a contest's page shows. contest.video is null once the song was taken down. */
 export async function contestPage(ctx, id, user, now) {
@@ -146,13 +161,4 @@ export async function allContests(ctx, now) {
   const rows = await ctx.db.many(`select c.*, ${WAITING_SQL('c.id')} as waiting from contests c order by c.status = 'scheduled' desc, c.ends_at desc limit 100`);
   const videos = await videosById(ctx.db, rows.map((c) => c.video_id));
   return Promise.all(rows.map(async (c) => ({ ...await toContest(ctx, c, videos.get(c.video_id) ?? null, now), roundsWaiting: c.waiting })));
-}
-
-/** Looks for contests to close twice a minute. */
-export function startContestClock({ db }) {
-  let running = null;
-  const tick = () => { running ??= closeEndedContests(db, Date.now()).catch((err) => console.error('could not close ended contests:', err.message)).finally(() => { running = null; }); };
-  const timer = setInterval(tick, 30_000);
-  tick();
-  return { async stop() { clearInterval(timer); await running; } };
 }

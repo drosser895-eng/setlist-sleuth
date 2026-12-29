@@ -14,10 +14,10 @@ const DEFINITIONS = {
   guestPlayers: "Players without an account, counted by browser. We count at most 20 new guests a day from one internet connection, so clearing cookies can't run this number up.",
   returningPlayers: 'Signed-in players who finished a round this week and also finished one last week.',
   returnRate: "The share of last week's signed-in players who came back and finished a round this week. Empty when nobody signed in played last week.",
-  tipClicks: "Times someone opened an artist's tip link: once per person, artist and day. We can't see whether they paid, and we take nothing.",
+  tipClicks: "Times someone opened an artist's tip link: once per person, artist and day. We count at most 100 a day from one internet connection, and 20 for one artist. We can't see whether they paid, and we take nothing.",
   artists: 'Artists with at least one video up right now.',
   videos: 'Videos up right now.',
-  views: 'Times a video was watched for 8 seconds or longer: once per browser, video and day. Views of deleted videos are gone from the total.',
+  views: 'Times a video was watched for 8 seconds or longer: once per browser, video and day. We count at most 200 a day from one internet connection, and 20 for one video. Views of deleted videos are gone from the total.',
   rounds: 'Arena rounds played to the end with points scored. We count at most 200 guest rounds a day from one internet connection.',
   shares: 'Times someone shared a video, artist, contest or score: once per browser, thing and day.',
 };

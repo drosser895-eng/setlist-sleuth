@@ -6,10 +6,11 @@ import TimingCheck from './TimingCheck.jsx';
 import { readSettings, saveSettings } from './settings.js';
 import './arena.css';
 
+const paletteOf = (look) => (LOOKS.find((l) => l.id === look) ?? LOOKS[0]).palette;
 const matches = (query) => window.matchMedia(query).matches;
 
 /** The whole game, from "how to play" to the result. Everything that counts is decided by the server. */
-export default function ArenaGame({ video, contestId: wanted = null, user, look = 'default', onDone, onExit, onSignUp, onShare }) {
+export default function ArenaGame({ video, contestId: wanted = null, user, look = 'default', onLook, onDone, onExit, onSignUp, onShare }) {
   const field = useRef(null), canvas = useRef(null), game = useRef(null), go = useRef(null);
   const [{ phase, detail }, setPhase] = useState({ phase: 'loading' });
   const [settings, setSettings] = useState(readSettings);
@@ -23,7 +24,7 @@ export default function ArenaGame({ video, contestId: wanted = null, user, look 
 
   useEffect(() => {
     const g = game.current = new Game(canvas.current, {
-      videoId: video.id, contestId, look: LOOKS.find((l) => l.id === look) ?? LOOKS[0], keys, settings: readSettings(),
+      videoId: video.id, contestId, palette: paletteOf(look), keys, settings: readSettings(),
       calm: matches('(prefers-reduced-motion: reduce)'),
       onPhase: (name, more) => { setPhase({ phase: name, detail: more }); if (name === 'results') done.current?.(more.answer); },
     });
@@ -39,7 +40,8 @@ export default function ArenaGame({ video, contestId: wanted = null, user, look 
       g.destroy(); document.documentElement.classList.remove('arena-open');
       window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp);
     };
-  }, [video.id, video.posterUrl, contestId, look, keys]);
+  }, [video.id, video.posterUrl, contestId, keys]);
+  useEffect(() => { game.current.setPalette(paletteOf(look)); }, [look]);
 
   useEffect(() => { if (keys && phase === 'ready' && !timing) go.current?.focus({ preventScroll: true }); }, [keys, phase, timing]);
 
@@ -52,22 +54,22 @@ export default function ArenaGame({ video, contestId: wanted = null, user, look 
 
       {(first || live) && (
         <header className="arena-top">
-          <p className="arena-song"><b>{video.title}</b><span>{video.artist.displayName}</span></p>
+          {first && <p className="arena-song"><b>{video.title}</b><span>{video.artist.displayName}</span></p>}
           <button type="button" className="arena-x" aria-label="Leave the game" onClick={onExit}><Cross /></button>
         </header>
       )}
 
       {first && !timing && (
         <>
-          <p className="arena-how"><b>Tap a lane when its record hits the line.</b>{keys && <span>Or use the A, S and D keys.</span>}</p>
+          <p className="arena-how"><b>Tap a lane when its record hits the line.</b>{keys && <span>Or use the A, S and D keys.</span>}<span>Tapping the wrong lane, or off the beat, costs you points.</span></p>
           <div className="arena-start">
+            <p className="arena-kind">{contestId ? 'This round counts in the contest.' : user ? 'This round counts on the score board.' : 'This one is for practice. Sign up free to get on the score board.'}</p>
             <button ref={go} type="button" className="btn btn-yellow btn-wide arena-go" disabled={phase === 'loading'} onClick={() => game.current.begin()}>
               {phase === 'loading' ? 'Loading the song' : 'Start'}
             </button>
             <p className="arena-options">
-              <button type="button" onClick={() => setTiming(true)}>Sound late?</button>
-              {'vibrate' in navigator && !keys && <button type="button" aria-pressed={settings.buzz} onClick={() => change({ buzz: !settings.buzz })}>Buzz: {settings.buzz ? 'on' : 'off'}</button>}
-              <span>{contestId ? 'Contest round' : user ? 'Ranked round' : 'Practice round'}</span>
+              <button type="button" onClick={() => setTiming(true)}>Using wireless earphones?</button>
+              {'vibrate' in navigator && !keys && <button type="button" aria-pressed={settings.buzz} onClick={() => change({ buzz: !settings.buzz })}>Vibration: {settings.buzz ? 'on' : 'off'}</button>}
             </p>
           </div>
         </>
@@ -76,7 +78,7 @@ export default function ArenaGame({ video, contestId: wanted = null, user, look 
       {timing && <TimingCheck onSave={(offset) => change({ offset })} onClose={() => { setTiming(false); if (phase === 'results') again(); }} />}
 
       {phase === 'results' && !timing && (
-        <Results {...detail} video={video} contestId={contestId} user={user} onAgain={again} onExit={onExit} onSignUp={onSignUp} onShare={onShare}
+        <Results {...detail} video={video} contestId={contestId} user={user} look={look} onLook={onLook} onAgain={again} onExit={onExit} onSignUp={onSignUp} onShare={onShare}
           onFixTiming={() => change({ offset: settings.offset + detail.offBeat })} onCheckTiming={() => setTiming(true)} />
       )}
 

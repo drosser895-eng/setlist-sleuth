@@ -13,6 +13,7 @@ import { usePageTitle } from '../../lib/usePageTitle.js';
 const DAY = 86_400_000;
 /** The value a datetime box needs, in the admin's own time. */
 const local = (when) => { const d = new Date(when); return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
+const STATE = { upcoming: 'not started', open: 'open now', checking: 'being checked', closed: 'winners named', cancelled: 'cancelled' };
 const FIELDS = ['title', 'videoId', 'startsAt', 'endsAt', 'sponsor', 'prize', 'rules'];
 
 export default function Contests() {
@@ -32,15 +33,15 @@ export default function Contests() {
         {contests.map((c) => (
           <li key={c.id}>
             <h2><Link to={`/arena/c/${c.id}`}>{c.title}</Link></h2>
-            <p>{c.video ? c.video.title : 'The song was taken down'} · {dateTime(c.startsAt)} to {dateTime(c.endsAt)} · {c.state} · {count(c.players, 'player')}</p>
+            <p>{c.video ? c.video.title : 'The song was taken down'} · {dateTime(c.startsAt)} to {dateTime(c.endsAt)} · {STATE[c.state]} · {count(c.players, 'player')}</p>
             {c.note && <p>{c.note}</p>}
-            {c.state === 'closed' && !c.final && (c.roundsWaiting > 0
-              ? <p>{count(c.roundsWaiting, 'round')} to check in <Link to="/admin">the list</Link> before this one can close.</p>
-              : <div className="row"><p>Time is up. It closes by itself in a minute or two.</p><button type="button" className="btn btn-small btn-soft" onClick={() => setEnding({ contest: c, action: 'close' })}>Close it now</button></div>)}
+            {c.state === 'open' && c.roundsWaiting > 0 && <p>{count(c.roundsWaiting, 'round')} to check in <Link to="/admin">the list</Link>.</p>}
+            {c.state === 'checking' && <p>Time is up. Nobody wins until you have checked the top places.</p>}
+            {(c.state === 'checking' || c.state === 'closed') && <div className="row"><Link className={`btn btn-small${c.state === 'closed' ? ' btn-soft' : ''}`} to={`/admin/contests/${c.id}`}>{c.state === 'closed' ? 'See the top places' : 'Check the top places'}</Link></div>}
             {(c.state === 'open' || c.state === 'upcoming') && (
               <div className="row">
                 <button type="button" className="btn btn-small" onClick={() => setOpen(c)}>Edit</button>
-                {c.state === 'open' && <button type="button" className="btn btn-small btn-soft" onClick={() => setEnding({ contest: c, action: 'close' })}>End it now</button>}
+                {c.state === 'open' && <button type="button" className="btn btn-small btn-soft" onClick={() => setEnding({ contest: c, action: 'end' })}>End it now</button>}
                 <button type="button" className="link" onClick={() => setEnding({ contest: c, action: 'cancel' })}>Cancel it</button>
               </div>
             )}
@@ -50,8 +51,8 @@ export default function Contests() {
       <Sheet open={Boolean(open)} onClose={() => setOpen(null)} title={open?.id ? 'Edit contest' : 'New contest'}>
         {open && <ContestForm contest={open} playable={playable} onSaved={() => saved('Saved.')} />}
       </Sheet>
-      <Sheet open={Boolean(ending)} onClose={() => setEnding(null)} title={ending?.action === 'close' ? 'End this contest now?' : 'Cancel this contest?'}>
-        {ending && <EndContest {...ending} onDone={() => saved(ending.action === 'close' ? 'The contest is finished.' : 'The contest is cancelled.')} />}
+      <Sheet open={Boolean(ending)} onClose={() => setEnding(null)} title={ending?.action === 'end' ? 'End this contest now?' : 'Cancel this contest?'}>
+        {ending && <EndContest {...ending} onDone={() => saved(ending.action === 'end' ? 'The contest is over. Now check the top places.' : 'The contest is cancelled.')} />}
       </Sheet>
     </>
   );
@@ -94,9 +95,9 @@ function EndContest({ contest, action, onDone }) {
   const { busy, error, submit } = useSubmit(async () => { await api.post(`/admin/contests/${contest.id}/${action}`); onDone(); });
   return (
     <div className="stack">
-      <p className="lead">{action === 'close' ? `"${contest.title}" stops now and the board becomes final.` : `"${contest.title}" stops, nobody wins, and its page says it was cancelled.`} You can't undo this.</p>
+      <p className="lead">{action === 'end' ? `"${contest.title}" stops now. Then you check the top places and name the winners.` : `"${contest.title}" stops, nobody wins, and its page says it was cancelled.`} You can't undo this.</p>
       <FormError error={error} />
-      <button type="button" className="btn btn-red btn-wide" disabled={busy} onClick={submit}>{action === 'close' ? 'End it now' : 'Cancel the contest'}</button>
+      <button type="button" className="btn btn-red btn-wide" disabled={busy} onClick={submit}>{action === 'end' ? 'End it now' : 'Cancel the contest'}</button>
     </div>
   );
 }

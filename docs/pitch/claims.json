@@ -144,8 +144,10 @@
   "We plan to get a lawyer's written yes before any contest has a prize.": {
     "type": "plan"
   },
-  "We plan to have a person check the top of a contest before anyone wins, because our own checks can't catch every program that plays like a human.": {
-    "type": "plan"
+  "A person has to clear the top scores before a contest names a winner, because our own checks can't catch every program that plays like a human.": {
+    "type": "test",
+    "file": "tests/arena/ending.test.js",
+    "name": "no contest has a winner until a person says so, however long it takes"
   },
   "Most of the code was written by an AI coding assistant, and all of it is public.": {
     "type": "source",

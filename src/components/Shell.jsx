@@ -28,13 +28,13 @@ export default function Shell() {
       <header className="top">
         <Link to="/" className="logo"><Mark />BlazeTV</Link>
         <nav className="top-links" aria-label="Main">
-          <NavLink to="/arena">Arena</NavLink>
+          <NavLink to="/arena"><ArenaIcon />Arena</NavLink>
           <NavLink to="/numbers">Live numbers</NavLink>
         </nav>
         <TopSearch />
         <Link to="/studio/upload" className="btn btn-small top-upload"><UploadIcon size={20} />Upload</Link>
         {user === null && !joining && <Link className="link top-login" to={withNext('/login', here)}>Log in</Link>}
-        {user && <Link className="link top-you" to="/studio">Your studio</Link>}
+        {user && <Link className="link top-you" to="/studio">You</Link>}
       </header>
       <main id="main" ref={main} tabIndex={-1}><Outlet /></main>
       <Footer />
@@ -45,7 +45,7 @@ export default function Shell() {
         <NavLink to={you} className={({ isActive }) => (isActive || joining ? 'active' : undefined)}><PersonIcon />{user === null ? 'Sign up' : 'You'}</NavLink>
       </nav>
       <Toasts />
-      <ScrollRestoration getKey={(l) => (l.pathname === '/search' ? l.pathname : l.key)} />
+      <ScrollRestoration getKey={(l) => (l.pathname === '/search' || l.key === 'default' ? l.pathname : l.key)} />
     </>
   );
 }

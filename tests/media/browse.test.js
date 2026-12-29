@@ -156,6 +156,9 @@ test('one address cannot stuff the count, but a full cafe still counts', async (
   now += 11 * 60_000;
   for (let i = 0; i < 30; i++) { const viewToken = await token(); now += 9000; await c.post(`/api/videos/${id}/view`, { viewToken }, from('10.0.0.5')); }
   await crowd(5, id, '10.0.0.5'); assert.equal(await views(id), 33 + 1 + 5);
+  // One IPv6 customer can hop between many homes' worth of addresses.
+  for (let i = 0; i < 130; i++) { if (i % 50 === 0) now += 11 * 60_000; await crowd(1, id, `2001:db8:7:${i.toString(16)}::1`); }
+  assert.equal(await views(id), 39 + 100, 'one IPv6 block stops at five homes');
 });
 
 test('the wrong kind of value anywhere is a clear 400, never a crash', async () => {

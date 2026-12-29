@@ -35,8 +35,8 @@ export default function Contest() {
           {video && <p className="lead">Play <Link to={`/v/${video.id}`}>{video.title}</Link> by <Link to={`/a/${video.artist.handle}`}>{video.artist.displayName}</Link>. The highest score wins.</p>}
           {state === 'open' && <p className="contest-clock"><span>Ends in</span><Countdown to={contest.endsAt} onEnd={reload} /></p>}
           {state === 'upcoming' && <p className="contest-clock"><span>Starts in</span><Countdown to={contest.startsAt} onEnd={reload} /></p>}
-          {state === 'closed' && <p className="lead"><b>{!contest.final ? 'This contest is over.' : winner ? `${winner.displayName} won with ${number(winner.score)}.` : 'This contest is over. Nobody got on the board.'}</b></p>}
-          {state === 'closed' && !contest.final && <p>We're checking the last scores, so the board can still change.</p>}
+          {state === 'closed' && <p className="lead"><b>{winner ? `${winner.displayName} won with ${number(winner.score)}.` : 'This contest is over. Nobody got on the board.'}</b></p>}
+          {state === 'checking' && <p className="lead"><b>Being checked.</b> Time is up, and nobody has won yet.</p>}
           {state === 'cancelled' && <p className="alert">{contest.note ?? 'This contest was called off.'}{video && ' You can still play the song for fun.'}</p>}
           <div className="row">
             {video && state === 'open' && (triesLeft === 0
@@ -51,15 +51,16 @@ export default function Contest() {
       </header>
       <div className="band contest-body">
         <section>
-          <h2 className="title">{state === 'closed' ? (contest.final ? 'Final board' : 'Board') : state === 'cancelled' ? 'Board when it stopped' : 'Live board'}</h2>
-          <Board rows={board} me={me} empty={state === 'closed' || state === 'cancelled' ? 'Nobody is on the board.' : undefined} />
+          <h2 className="title">{state === 'closed' ? 'Final board' : state === 'checking' ? 'Board' : state === 'cancelled' ? 'Board when it stopped' : 'Live board'}</h2>
+          {state === 'checking' && <p className="note">Provisional: we check the top scores before we name a winner.</p>}
+          <Board rows={board} me={me} empty={['checking', 'closed', 'cancelled'].includes(state) ? 'Nobody is on the board.' : undefined} />
         </section>
         <section className="stack">
           <h2 className="title">Good to know</h2>
           <dl className="facts">
             <dt>Cost</dt><dd>Free. There is nothing to buy, and paying can't help you win.</dd>
             {state !== 'cancelled' && <><dt>The winner gets</dt><dd>{prizeLine(contest)[0].toUpperCase() + prizeLine(contest).slice(1)}.</dd></>}
-            <dt>How scores are checked</dt><dd>Your phone sends your taps, never a score. Our server plays them back against the song and works out the score itself.</dd>
+            <dt>How scores are checked</dt><dd>Your phone sends your taps, never a score. Our server plays them back against the song and works out the score itself. A person checks the top scores before anyone is named a winner.</dd>
             <dt>Open</dt><dd>{dateTime(contest.startsAt)} to {dateTime(contest.endsAt)}, your time</dd>
           </dl>
           <h3>Rules</h3>

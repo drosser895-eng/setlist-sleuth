@@ -1,6 +1,7 @@
 import express from 'express';
 import { ApiError, badRequest, conflict, forbidden, tooMany } from '../lib/errors.js';
 import { bodyOf, text } from '../lib/validate.js';
+import { soundsLikeStaff } from '../lib/names.js';
 import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
 import { dropSession, endSession, hashPassword, newToken, readCookies, requireUser, sha256, startSession, verifyPassword, visitorId } from '../lib/auth.js';
 import { checkNewPassword } from '../lib/passwords.js';
@@ -24,12 +25,12 @@ const cleanEmail = (v) => {
 function cleanHandle(v) {
   const handle = typeof v === 'string' ? v.trim().replace(/^@/, '').toLowerCase() : '';
   if (!/^[a-z0-9_]{3,24}$/.test(handle)) throw badRequest('Your handle needs 3 to 24 letters, numbers or underscores, with no spaces.', 'handle');
-  if (RESERVED.has(handle) || handle.includes('blazetv') || !/[a-z0-9]/.test(handle)) throw badRequest('That handle is kept for BlazeTV. Pick another one.', 'handle');
+  if (RESERVED.has(handle) || soundsLikeStaff(handle) || !/[a-z0-9]/.test(handle)) throw badRequest('That handle is kept for BlazeTV. Pick another one.', 'handle');
   return handle;
 }
 function cleanDisplayName(v) {
   const name = text(v, 'displayName', { min: 1, max: 50, label: 'Your name' });
-  if (/blaze\W*tv/i.test(name)) throw badRequest("Your name can't include BlazeTV, so people know who really speaks for us.", 'displayName');
+  if (soundsLikeStaff(name)) throw badRequest('That name looks like it belongs to BlazeTV staff. Pick another one, so people know who really speaks for us.', 'displayName');
   return name;
 }
 

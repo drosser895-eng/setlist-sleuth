@@ -15,7 +15,7 @@ export default function Arena() {
   const { data, error, reload } = useApi('/arena');
   const contests = data?.contests ?? [];
   const live = contests.filter((c) => c.state === 'open' || c.state === 'upcoming');
-  const past = contests.filter((c) => c.state === 'closed');
+  const past = contests.filter((c) => c.state === 'checking' || c.state === 'closed');
 
   return (
     <>
@@ -23,7 +23,7 @@ export default function Arena() {
         <NoteFall />
         <div>
           <h1 className="huge">The Arena</h1>
-          <p className="lead">Notes fall in time with a real song. Tap them as they reach the line. Hit more in a row, score more.</p>
+          <p className="lead">A free music game. Tap the notes in time with a real song, and try to beat everyone's best score.</p>
           {user?.bestScore > 0 && <p className="arena-best"><b>{number(user.bestScore)}</b> your best score</p>}
         </div>
       </section>

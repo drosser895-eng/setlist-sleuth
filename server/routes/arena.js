@@ -1,7 +1,8 @@
 import express from 'express';
 import { readCookies, visitorId } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { addressKey, createLimiter, rateLimit } from '../lib/ratelimit.js';
+import { countCaps } from '../lib/countcaps.js';
+import { rateLimit } from '../lib/ratelimit.js';
 import { PUBLIC_VIDEO_SQL, toVideo, videoSelect } from '../lib/shapes.js';
 import { isUuid, uuidParam } from '../lib/validate.js';
 import { contestPage, listContests, placeOnVideo, videoBoard } from '../arena/contests.js';
@@ -47,15 +48,14 @@ export default function routes(ctx) {
     res.status(201).json(await createRound(ctx, { user: req.user, visitor, videoId: videoId.toLowerCase(), contestId: contestId?.toLowerCase() ?? null }));
   });
 
-  /**
-   * Anyone can throw away the cookie and look like a new player, so guests are capped by address in the public numbers,
-   * like views are. The round itself is played and scored as always.
-   */
-  const DAY = 24 * 3600_000;
-  const newGuests = createLimiter(ctx, { max: 20, windowMs: DAY }), guestRounds = createLimiter(ctx, { max: 200, windowMs: DAY });
+  // Only what goes into the public numbers is capped. The round itself is played and scored as always.
+  const newGuests = countCaps(ctx, [{ max: 20 }]), guestRounds = countCaps(ctx, [{ max: 200 }]);
   const countGuest = (req) => (isNew) => {
-    const address = addressKey(req);
-    return !(isNew && newGuests.take(address)) && !guestRounds.take(address);
+    const giveBack = guestRounds.take(req);
+    if (!giveBack) return false;
+    if (!isNew || newGuests.take(req)) return true;
+    giveBack();
+    return false;
   };
 
   for (const [step, run] of Object.entries({ start: startRound, beat: beatRound, finish: finishRound })) {

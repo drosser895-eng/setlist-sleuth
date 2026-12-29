@@ -22,8 +22,13 @@ step="checking the backup is complete and unchanged"
 (cd "$from" && sha256sum --check --strict --quiet SHA256SUMS)
 
 step="checking the site is stopped"
-others="$(ask "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()")"
-[ "$others" = 0 ] || stop "Something is still using the database. Stop the site, then run this again."
+# Only programs count, not the database's own clean-up. One that has just stopped can take a moment to go.
+for try in 1 2 3 4; do
+  others="$(ask "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and backend_type = 'client backend'")"
+  [ "$others" = 0 ] && break
+  [ "$try" = 4 ] && stop "Something is still using the database. Stop the site, then run this again."
+  sleep 1
+done
 
 step="checking what is there now"
 mkdir -p "$MEDIA_DIR"

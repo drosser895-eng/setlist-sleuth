@@ -17,7 +17,7 @@ import { useLive } from '../../lib/useLive.js';
 import { usePageTitle } from '../../lib/usePageTitle.js';
 
 export default function Videos() {
-  usePageTitle('Your studio');
+  usePageTitle('Your videos');
   const { user } = useAuth();
   const { data, error, reload, setData } = useApi('/me/videos');
   const [editing, setEditing] = useState(null);

@@ -1,14 +1,12 @@
 import { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api.js';
-import { Field, FormError, useSubmit } from '../../components/Form.jsx';
 import { PlayIcon } from '../../components/Icons.jsx';
 import { ErrorState, PageBones } from '../../components/States.jsx';
-import { toast } from '../../components/Toast.jsx';
 import { Poster } from '../../components/Video.jsx';
-import { ago, duration, genreName, number, percent } from '../../lib/format.js';
+import { ago, dateTime, duration, genreName, number, percent } from '../../lib/format.js';
 import { useApi } from '../../lib/useApi.js';
 import { usePageTitle } from '../../lib/usePageTitle.js';
+import Item from './Item.jsx';
 
 const VideoPlayer = lazy(() => import('../../components/VideoPlayer.jsx'));
 const REASON = { copyright: 'Copyright takedown request', sexual: 'Sexual content', violence: 'Violence', hate: 'Hate or bullying', spam: 'Spam or a trick', other: 'Something else' };
@@ -18,10 +16,20 @@ export default function Queue() {
   const { data, error, reload } = useApi('/admin/queue');
   if (error) return <ErrorState error={error} onRetry={reload} what="the list" />;
   if (!data) return <PageBones />;
-  const { videos, reports, rounds, counts } = data;
+  const { videos, reports, rounds, contests, counts } = data;
   return (
     <>
       <h1 className="title">To check</h1>
+      {contests.length > 0 && (
+        <Section name="Contests that need winners" n={contests.length}>
+          {contests.map((c) => (
+            <li key={c.id} className="queue-item">
+              <div className="stack"><h3>{c.title}</h3><p>Ended {dateTime(c.endsAt)}. Nobody wins until you have checked the top places.</p></div>
+              <div className="row"><Link className="btn" to={`/admin/contests/${c.id}`}>Check the top places</Link></div>
+            </li>
+          ))}
+        </Section>
+      )}
       <Section name="First videos" n={counts.videos} none="No videos are waiting.">
         {videos.map((v) => (
           <Item key={v.id} onDone={reload} path={`/admin/videos/${v.id}`} yes={['approve', 'Put it live']} no={['reject', "Don't accept"]} ask="Why not? The artist reads this.">
@@ -60,27 +68,6 @@ export default function Queue() {
 
 function Section({ name, n, none, children }) {
   return <section className="queue"><h2>{name} <span className="tag">{number(n)}</span></h2>{n === 0 ? <p className="quiet">{none}</p> : <ul>{children}</ul>}</section>;
-}
-
-/** One thing to decide: a yes, or a no that asks why. */
-function Item({ path, yes, no, ask, onDone, children }) {
-  const [asking, setAsking] = useState(false);
-  const run = async (action, reason) => { await api.post(`${path}/${action}`, { reason }); toast('Done.'); onDone(); };
-  const agree = useSubmit(() => run(yes[0]));
-  const refuse = useSubmit((f) => run(no[0], f.reason));
-  return (
-    <li className="queue-item">
-      <div className="stack">{children}</div>
-      <FormError error={agree.error} />
-      {asking ? (
-        <form className="stack" onSubmit={refuse.submit}>
-          <Field label={ask} name="reason" as="textarea" maxLength={500} autoFocus error={refuse.error} hint="You can leave it empty." />
-          <FormError error={refuse.error} fields={['reason']} />
-          <div className="row"><button className="btn btn-red" disabled={refuse.busy}>{no[1]}</button><button type="button" className="link" onClick={() => setAsking(false)}>Go back</button></div>
-        </form>
-      ) : <div className="row"><button type="button" className="btn" disabled={agree.busy} onClick={agree.submit}>{yes[1]}</button><button type="button" className="btn btn-paper" onClick={() => setAsking(true)}>{no[1]}</button></div>}
-    </li>
-  );
 }
 
 /** The video loads only when asked, so a long list stays light. */

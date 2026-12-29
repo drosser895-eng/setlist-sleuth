@@ -8,13 +8,13 @@ import { chooseLook, chosenLook } from '../../lib/look.js';
 import { usePageTitle } from '../../lib/usePageTitle.js';
 
 export default function Looks() {
-  usePageTitle('Arena looks');
+  usePageTitle('Game colors');
   const { user } = useAuth();
   const [current, setCurrent] = useState(() => chosenLook(user.looks));
   return (
     <div className="stack">
-      <h1 className="title">Arena looks</h1>
-      <p className="lead">Score high in the Arena to open new colors for the game. They can't be bought or sold. {user.bestScore > 0 ? `Your best score is ${number(user.bestScore)}.` : <Link to="/arena">Play your first ranked round</Link>}</p>
+      <h1 className="title">Game colors</h1>
+      <p className="lead">Score high in the Arena to win new color styles for the game. They can't be bought or sold. {user.bestScore > 0 ? `Your best score is ${number(user.bestScore)}.` : <Link to="/arena">Play your first round</Link>}</p>
       <ul className="looks">
         {LOOKS.map((look) => {
           const owned = user.looks.includes(look.id);
@@ -23,7 +23,7 @@ export default function Looks() {
               <button type="button" disabled={!owned} aria-pressed={current === look.id} onClick={() => { chooseLook(look.id); setCurrent(look.id); }}>
                 <LookPicture palette={look.palette} />
                 <b>{look.name}</b>
-                <span className="small">{!owned ? `Score ${number(look.minScore)} to open` : current === look.id ? <><CheckIcon size={18} />Using this one</> : 'Use this one'}</span>
+                <span className="small">{!owned ? `Score ${number(look.minScore)} to win it` : current === look.id ? <><CheckIcon size={18} />Using this one</> : 'Use this one'}</span>
               </button>
             </li>
           );

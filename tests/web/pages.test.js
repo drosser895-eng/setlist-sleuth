@@ -41,7 +41,7 @@ test('pages', async (t) => {
 
   const open = ['/', '/arena', `/arena/c/${contest.id}`, '/search?q=and', '/search?q=zzz', `/v/${id}`, '/a/mara_with_a_long_handle', '/numbers', '/rules', '/report', `/report?video=${id}`, '/about', '/terms', '/privacy', '/signup', '/login', '/forgot', '/reset?token=x', '/reset', '/nope'];
   const studio = ['/studio', '/studio/upload', '/studio/tips', '/studio/profile', '/studio/looks', '/studio/account'];
-  const admin = ['/admin', '/admin/contests', '/admin/users', '/admin/audit'];
+  const admin = ['/admin', '/admin/contests', `/admin/contests/${contest.id}`, '/admin/users', '/admin/audit'];
   for (const [size, device] of [['the smallest phone', SMALL_PHONE], ['a laptop', LAPTOP]]) {
     await t.test(`every page fits ${size}, has its own title and names every control`, async () => {
       const wrong = [];

@@ -5,6 +5,7 @@ import { Missing, PageBones } from '../components/States.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import Audit from './admin/Audit.jsx';
 import Contests from './admin/Contests.jsx';
+import Places from './admin/Places.jsx';
 import Queue from './admin/Queue.jsx';
 import Users from './admin/Users.jsx';
 
@@ -27,6 +28,7 @@ export default function Admin() {
         <Routes>
           <Route index element={<Queue />} />
           <Route path="contests" element={<Contests />} />
+          <Route path="contests/:id" element={<Places />} />
           <Route path="users" element={<Users />} />
           <Route path="audit" element={<Audit />} />
           <Route path="*" element={<Missing />} />

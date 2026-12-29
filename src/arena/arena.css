@@ -7,7 +7,8 @@
 .arena[data-phase='playing'] .arena-field { cursor: pointer; }
 
 .arena-top { position: absolute; inset: env(safe-area-inset-top) 0 auto; display: flex; align-items: start; gap: 10px; width: min(100%, 580px); margin: 0 auto; padding: 8px 6px 0 16px; pointer-events: none; }
-.arena-song { flex: 1; padding-top: 5px; font: 700 1.3rem/1.05 var(--display); }
+.arena-x { margin-left: auto; }
+.arena-song { flex: 1; min-width: 0; padding-top: 5px; font: 700 1.3rem/1.05 var(--display); }
 .arena-song b, .arena-song span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arena-song span { margin-top: 2px; font: 700 0.95rem/1.25 var(--body); }
 .arena-x { display: grid; place-items: center; width: 48px; height: 48px; pointer-events: auto; }
@@ -17,13 +18,13 @@
 
 .arena-how { position: absolute; top: 31%; left: 50%; width: max-content; max-width: min(88%, 420px); padding: 12px 16px; transform: translateX(-50%); background: var(--yellow); color: var(--ink); text-align: center; pointer-events: none; }
 .arena-how b { display: block; font: 700 1.6rem/1.02 var(--display); text-wrap: balance; }
-.arena-how span { display: block; margin-top: 4px; }
+.arena-how span { display: block; margin-top: 4px; text-wrap: balance; }
 .arena-start { position: absolute; inset: auto 0 env(safe-area-inset-bottom); width: min(100%, 440px); margin: 0 auto; padding: 12px 16px 6px; background: var(--ink); }
 .arena-go { min-height: 60px; font-size: 1.9rem; }
 .arena-go:disabled { opacity: 1; --slab: var(--soft); }
+.arena-kind { margin-bottom: 10px; font-weight: 700; text-align: center; text-wrap: balance; }
 .arena-options { display: flex; justify-content: center; align-items: center; gap: 0 22px; font-size: 0.95rem; }
 .arena-options button { min-height: 44px; text-decoration: underline; text-underline-offset: 0.2em; }
-.arena-options span { font-weight: 700; }
 
 .arena-page { --focus: var(--blue); position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; justify-content: safe center; gap: 16px; padding: calc(18px + env(safe-area-inset-top)) max(18px, calc((100% - 460px) / 2)) calc(18px + env(safe-area-inset-bottom)); background: var(--yellow); color: var(--ink); }
 .arena-stopped { background: var(--pink); }
@@ -43,7 +44,7 @@
 .arena-score { font-size: clamp(5.4rem, 31vw, 9.5rem); line-height: 0.82; letter-spacing: -0.015em; margin-left: -0.03em; }
 .arena-strip { padding: 11px 14px; background: var(--ink); color: var(--paper); }
 .arena-strip b { color: var(--yellow); }
-.arena-new { background: var(--red); color: var(--ink); }
+.arena-new { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; background: var(--red); color: var(--ink); }
 .arena-new b { color: inherit; }
 .arena-facts, .arena-counts { display: flex; justify-content: space-between; gap: 12px; }
 .arena-facts div { flex: 1; display: flex; flex-direction: column-reverse; }
@@ -56,7 +57,8 @@
 .arena-tip button { min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2em; }
 
 @media (max-height: 460px) {
-  .arena-how { top: 26%; padding: 6px 12px; }
+  .arena[data-phase='loading'] .arena-field, .arena[data-phase='ready'] .arena-field { bottom: 130px; }
+  .arena-how { top: 18%; max-width: 88%; padding: 6px 12px; }
   .arena-how b { font-size: 1.2rem; }
   .arena-go { min-height: 48px; }
   .arena-score { font-size: 5rem; }

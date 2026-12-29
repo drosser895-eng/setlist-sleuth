@@ -4,7 +4,7 @@ import { countedUser, PUBLIC_VIDEO_SQL } from '../lib/shapes.js';
 import { dealNotes, LANES, scoreRound, tapAllowed } from '../../shared/arena/score.js';
 import { looksFor } from '../../shared/arena/looks.js';
 import { contestState, placeInContest, placeOnVideo } from './contests.js';
-import { checkTiming, ROUNDS_TOGETHER } from './machine.js';
+import { checkTiming, checkTogether, errorsOf } from './machine.js';
 
 export const LEAD_MS = 8_000;          // how far ahead of the server's clock notes are shown
 export const MAX_LAG_MS = 20_000;      // how old an unsent tap may be: a slow start and a tunnel. Waiting shows nobody more notes
@@ -13,7 +13,10 @@ const READY_MS = 10 * 60_000;          // how long a round waits for its player 
 export const TRIES_A_DAY = 10;
 const DROPS_FORGIVEN = 10;             // lost rounds a day that cost no try; more than that is no longer bad luck
 
+const BEST_ROUNDS = 50;                // of a player's, weighed together
+
 const LOST = "We lost touch with your phone for too long, so this round doesn't count. Play again when your signal is back.";
+const TOGETHER = "This player's best rounds, taken together, are more exact or easier to guess than a person's.";
 const WAITED = 'This round waited too long to start. Start a new one.';
 const REPLACED = 'You started another round, so this one stopped.';
 const CHANGED = 'This song was just updated, so this round had to stop. Start a new one.';
@@ -99,7 +102,7 @@ async function checkContest(t, { contestId, videoId, user, durationMs, now }) {
   const state = contestState(c, now);
   if (state === 'upcoming') throw conflict("This contest hasn't started yet. You can practice the song until it does.");
   if (state === 'cancelled') throw conflict('This contest was called off. You can still play the song for fun.');
-  if (state === 'closed') throw conflict('This contest has ended. You can still play the song for fun.');
+  if (state !== 'open') throw conflict('This contest has ended. You can still play the song for fun.');
   if (c.artist_id === user.id) throw forbidden("This is your own song, so you can't enter its contest. You can still play it for fun.");
   if (user.role === 'admin') throw forbidden("Admins can't enter contests. You can still play the song for fun.");
   if (tooLate(c, durationMs, now)) throw conflict('This contest ends before a round could finish. You can still play the song for fun.');
@@ -196,19 +199,23 @@ export async function finishRound(ctx, id, who, { upTo, inputs }, countGuest = (
     const notes = notesOf(r), { errors: _, hits, ...result } = scoreRound(notes, all);
     let look = { reason: null, evidence: null };
     if (r.user_id) {
-      const others = `select inputs from rounds where video_id = $1 and id <> $2 and chart_version = $3 and status = 'finished'`;
+      const others = `select inputs, errors from rounds where video_id = $1 and id <> $2 and chart_version = $3 and status = 'finished'`;
       const earlier = await t.many(`(${others} and user_id = $4 order by finished_at desc limit 40)
         union all (${others} and user_id is distinct from $4 order by finished_at desc limit 40)`, [r.video_id, id, r.chart_version, r.user_id]);
-      const before = await t.many(`select id, steadiness from rounds where user_id = $1 and status = 'finished' and review in ('none','flagged') and steadiness is not null order by finished_at desc limit $2`,
-        [r.user_id, ROUNDS_TOGETHER - 1]);
-      look = checkTiming({ notes, hits, inputs: all, earlier: earlier.map((e) => e.inputs), before: before.map((b) => b.steadiness) });
-      if (look.together) await t.query(`update rounds set review = 'flagged', review_reason = $2 where id = any($1) and review = 'none'`, [before.filter((b) => b.steadiness > 0).map((b) => b.id), look.reason]);
+      look = checkTiming({ notes, hits, inputs: all, earlier });
+      const best = await t.many(`select id, steadiness as evidence, accuracy from rounds where user_id = $1 and status = 'finished' and review <> 'cleared' and steadiness is not null order by accuracy desc limit $2`,
+        [r.user_id, BEST_ROUNDS]);
+      const odd = checkTogether([...best, { id, evidence: look.evidence, accuracy: result.accuracy }]);
+      if (odd.length) {
+        await t.query(`update rounds set review = 'flagged', review_reason = $2 where id = any($1) and review = 'none'`, [odd, TOGETHER]);
+        if (odd.includes(id)) look.reason ??= TOGETHER;
+      }
     }
     const uncounted = !r.user_id && result.score > 0
       && !countGuest(!await t.one(`select 1 from rounds where visitor_id = $1 and user_id is null and status = 'finished' and score > 0 and not uncounted limit 1`, [r.visitor_id]));
     return t.one(`update rounds set status = 'finished', finished_at = $2, inputs = $3, committed_ms = $4, score = $5, accuracy = $6, max_combo = $7,
-        review = $8, review_reason = $9, last_beat = $10, steadiness = $11, uncounted = $12 where id = $1 returning *`,
-      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence, uncounted]);
+        review = $8, review_reason = $9, last_beat = $10, steadiness = $11, uncounted = $12, errors = $13 where id = $1 returning *`,
+      [id, now, JSON.stringify(all), r.duration_ms, result.score, result.accuracy, result.maxCombo, look.reason ? 'flagged' : 'none', look.reason, JSON.stringify({ sent, result }), look.evidence, uncounted, JSON.stringify(errorsOf(notes, hits))]);
   });
   const answer = { result: round.last_beat.result, ...(await standing(ctx.db, round)) };
   if (round.contest_id) answer.triesLeft = await triesLeft(ctx.db, round.contest_id, round.user_id, new Date(ctx.clock.now()));

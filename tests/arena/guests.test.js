@@ -24,4 +24,10 @@ test('guests in the public numbers: only with points, and only so many from one 
   assert.deepEqual([n.week.players, n.week.signedInPlayers, n.week.guestPlayers], [22, 1, 21]);
   assert.deepEqual([n.total.players, n.total.signedInPlayers, n.total.guestPlayers, n.total.rounds], [22, 1, 21, 23]);
   assert.match(n.definitions.guestPlayers, /at most 20/);
+
+  for (let i = 0; i < 110; i++) await play(w, from(`2001:db8:7:${i.toString(16)}::1`), { videoId: song, how: person({ seed: i }) });
+  n = await numbers();
+  assert.deepEqual([n.total.guestPlayers, n.total.rounds], [21 + 100, 23 + 100], 'hopping around one IPv6 block stops at five homes');
+  await play(w, from('2001:db8:8::1'), { videoId: song, how: person({ seed: 1 }) });
+  assert.equal((await numbers()).total.guestPlayers, 122, 'the next block is not held back');
 });

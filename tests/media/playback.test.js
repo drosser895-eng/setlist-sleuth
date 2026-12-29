@@ -34,6 +34,28 @@ test('a real browser on a phone-size screen plays every quality', async (t) => {
     await page.goto(`/v/${video.id}`);
     check(await watch(page));
     await choose(page, 720, '1280x720'); await choose(page, 360, '640x360'); await choose(page, 480, '854x480');
+    // In the last part of a video everything has loaded already. A new choice must still be seen, not wait for a part that never comes.
+    const player = page.locator('.btv-player-video');
+    await player.evaluate((v) => { v.pause(); v.currentTime = 20.5; });
+    await page.waitForFunction(() => { const v = document.querySelector('.btv-player-video'); return !v.seeking && v.buffered.length && v.buffered.end(v.buffered.length - 1) > v.duration - 0.5; });
+    await page.getByLabel('Picture quality').selectOption('720');
+    await player.evaluate((v) => v.play());
+    await page.waitForFunction(() => document.querySelector('.btv-player-video').videoHeight === 720);
+    assert.deepEqual(page.faults, []);
+  });
+  await t.test('the quality control comes and goes with the other controls', async () => {
+    const page = await site.visitor(), control = page.locator('.btv-player-quality');
+    const shown = (yes) => page.waitForFunction((want) => (getComputedStyle(document.querySelector('.btv-player-quality')).opacity === '1') === want, yes);
+    await page.goto(`/v/${video.id}`);
+    await page.getByRole('button', { name: `Play ${video.title}` }).waitFor();
+    assert.equal(await control.count(), 0, 'nothing on the picture before it plays');
+    await page.getByRole('button', { name: `Play ${video.title}` }).tap();
+    await shown(true); await shown(false);
+    const box = await page.locator('.btv-player').boundingBox();
+    await page.touchscreen.tap(box.x + 40, box.y + 60);
+    await shown(true); await shown(false);
+    await page.locator('.btv-player-video').evaluate((v) => v.pause());
+    await shown(true); await page.waitForTimeout(3500); await shown(true);
     assert.deepEqual(page.faults, []);
   });
   await t.test('the way an iPhone does it, without hls.js', async () => {

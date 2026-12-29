@@ -22,7 +22,7 @@ export default function Rules() {
       </ul>
       <h2>How we check scores</h2>
       <p>Your phone sends us your taps while the song plays, never a score. Our server plays the taps back against the song and works out the score itself. The notes land in different lanes every round, so an old round can't be copied. If the timing doesn't look like a person, someone here looks at the round before it goes on the board.</p>
-      <p>No game can be sure to catch every program that plays like a person. That's why a person also checks the top of the board before any prize is given.</p>
+      <p>No game can be sure to catch every program that plays like a person. That's why no contest has a winner until a person here has checked the top scores. Until then the board is provisional and can still change. Before any prize is given, we may ask you to play a round live or on film.</p>
       <h2>What you can win</h2>
       <p>{site?.prizes ? "If a contest has a prize, its page says what it is and who gives it. If it doesn't say so, there is no prize." : 'Right now, bragging rights: the winner keeps first place on that contest\'s board. There are no money prizes.'} New looks for the game open when you score high enough. They have no cash value.</p>
       <p>An artist can't win a contest on their own song, and people who work on BlazeTV can't win at all.</p>

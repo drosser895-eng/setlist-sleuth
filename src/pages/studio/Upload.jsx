@@ -97,7 +97,7 @@ export default function Upload() {
       </>)}
       <Sheet open={leaving && sending} onClose={() => { if (blocker.state === 'blocked') blocker.reset(); }} title="Leave while it's uploading?">
         <div className="stack">
-          <p className="lead">Your video isn't all here yet. If you leave, you can carry on later from your studio.</p>
+          <p className="lead">Your video isn't all here yet. If you leave, you can carry on later. It waits under You, in Videos.</p>
           <button type="button" className="btn btn-wide" onClick={() => blocker.reset()}>Stay and finish</button>
           <button type="button" className="btn btn-soft btn-wide" onClick={() => blocker.proceed()}>Leave for now</button>
         </div>
@@ -126,7 +126,7 @@ function Sent({ video: first, user, onStartOver }) {
       <div className="row">
         {playable && <Link className="btn" to={`/v/${video.id}`} state={{ play: true }}>Watch it</Link>}
         {video.status === 'live' && <ShareButton className="btn-red" title={video.title} text={`${video.title} by ${user.displayName}`} path={`/v/${video.id}`} target="video" targetId={video.id} />}
-        <Link className="link" to="/studio">Go to your studio</Link>
+        <Link className="link" to="/studio">Go to your videos</Link>
       </div>
       {user.tipLinks.length === 0 && <p className="note">While you wait: <Link to="/studio/tips"><b>add your tip link</b></Link> so fans can pay you.</p>}
     </div>

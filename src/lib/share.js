@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 
-/** Opens the phone's share sheet, or copies the link. Resolves to what to tell the person, or null. */
+/** Opens the phone's share sheet, or copies the link. Resolves to what toast() should show, or null. */
 export async function share({ title, text, path, target, targetId }) {
   const url = new URL(path, window.location.origin).href;
   const counted = () => api.post('/shares', { target, targetId }).catch(() => {});
@@ -13,6 +13,6 @@ export async function share({ title, text, path, target, targetId }) {
     counted();
     return 'Link copied. Paste it anywhere to share.';
   } catch {
-    return `Copy this link to share: ${url}`;
+    return { link: url };
   }
 }

@@ -54,7 +54,7 @@ After the first deploy, sign up on the site, make yourself the admin (see the RE
 
 ## 6. Set up email
 
-**Why:** without it, people who forget their password can't get back in by themselves. You would have to make each reset link by hand in the admin area.
+**Why:** without it, people who forget their password can't get back in by themselves. You would have to make each reset link by hand in the admin area. Email also tells you when a contest is over and waits for you to check the winners.
 
 **How:** open an account with an email sending service such as Resend or Brevo, prove you own your web address, and put their settings in `SMTP_URL` and `MAIL_FROM`. Put an address you read in `CONTACT_EMAIL`.
 
@@ -81,6 +81,8 @@ After the first deploy, sign up on the site, make yourself the admin (see the RE
 | Rules, at `/rules` | `src/pages/Rules.jsx` | Who runs the contest (you), which places may enter, how old a winner must be, how winners are told, tax, and the wording on odds or a "skill contest" |
 | Terms, at `/terms` | `src/pages/Terms.jsx` | The legal name and address of whoever runs BlazeTV (you), which state's or country's law applies, the wording on who is to blame if something goes wrong, and the copyright agent from step 7 |
 | Privacy, at `/privacy` | `src/pages/Privacy.jsx` | The hosting and email companies you chose in steps 5 and 6 and where they keep data (you), any logs their servers make, how long reports are kept, and the wording on people's rights where they live |
+
+Show the lawyer one rule in particular: before a prize is given, we may ask a top player to play a round live or on film. It is on the Rules page and in the standard contest rules (`server/lib/contestrules.js`). Ask: "Is this rule fair as it is written? What may we do if a player says no? How do we handle a film of someone aged 13 to 17, and how long may we keep it?"
 
 When the lawyer's words come back, put them in those three files and take the notes out.
 

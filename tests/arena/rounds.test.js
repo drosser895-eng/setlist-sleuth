@@ -157,33 +157,58 @@ test('away too long ends the round kindly, and it is never ranked', async () => 
 });
 
 /**
- * A bad line in real time: every message takes a while each way and some never arrive, before or after the server
- * has read them. The whole thing runs 10 times faster than life, on the test clock and in the phone's own timers.
+ * Time that passes only when this test says so. Everything waits in one list; the next thing happens once the server has
+ * answered everything before it, so a busy machine makes the test slower and never changes what happens in it.
  */
+function madeUpTime(world) {
+  const begin = world.time.ms, list = []; let now = 0, made = 0, asking = 0;
+  const at = (ms, fn) => { const item = { at: now + ms, order: made++, fn }; list.push(item); return item; };
+  return {
+    now: () => now, at, cancel: (item) => { item.fn = null; },
+    wait: (ms) => new Promise((ok) => at(ms, ok)),
+    /** Counts a real request, so time stands still until its answer is here. */
+    async during(request) { asking++; try { return await request; } finally { asking--; } },
+    async run() {
+      for (;;) {
+        do await new Promise(setImmediate); while (asking);
+        if (!list.length) return;
+        list.sort((a, b) => a.at - b.at || a.order - b.order);
+        const next = list.shift(); if (!next.fn) continue;
+        now = next.at; world.time.ms = begin + now; next.fn();
+      }
+    },
+  };
+}
+
 test('40 rounds on a very bad line: none is lost, and every score is the phone\'s', async (t) => {
-  const SPEED = 10, real = globalThis.setTimeout, began = performance.now(), base = w.time.ms, r = rng(77);
-  const wait = (ms) => new Promise((ok) => real(ok, ms / SPEED)), life = () => (performance.now() - began) * SPEED;
+  // Every message takes up to 1.25 s each way, and 4% get lost each way: before or after the server has read them.
+  const time = madeUpTime(w), r = rng(77), { setTimeout: set, clearTimeout: clear } = globalThis, SESSION_WAITS = [600, 2000];
   const people = await Promise.all(Array.from({ length: 40 }, (_, i) => w.user(`badline${i}`)));
-  const clock = setInterval(() => { w.time.ms = base + life(); }, 1);
-  t.after(() => { clearInterval(clock); globalThis.setTimeout = real; });
-  globalThis.setTimeout = (fn, ms, ...rest) => real(fn, ms >= 500 && ms <= 2000 ? ms / SPEED : ms, ...rest);
+  const rounds = []; for (const c of people) rounds.push((await w.round(c, song)).body);
+  t.after(() => Object.assign(globalThis, { setTimeout: set, clearTimeout: clear }));
+  globalThis.setTimeout = (fn, ms, ...rest) => (SESSION_WAITS.includes(ms) ? time.at(ms, fn) : set(fn, ms, ...rest));
+  globalThis.clearTimeout = (timer) => (timer?.order === undefined ? clear(timer) : time.cancel(timer));
+  let lost = 0, done = 0;
   const one = async (c, i) => {
-    const direct = apiFor(c), lost = () => r() < 0.04, never = () => new Promise(() => {});
-    const api = { async post(path, body) { await wait(r() * 1250); if (lost()) return never(); let out, err; try { out = await direct.post(path, body); } catch (e) { err = e; } await wait(r() * 1250); if (lost()) return never(); if (err) throw err; return out; } };
-    const messages = [], { body } = await w.round(c, song), s = new RoundSession(api, body, { onOver: (m) => messages.push(m) });
-    await s.start(); await wait(r() * 1500);                       // the sound starts late, too
-    const zero = life(), how = person({ seed: 100 + i }), planned = []; let seen = 0, at;
-    while ((at = life() - zero) <= body.durationMs + 150 && !s.over) {
+    const direct = apiFor(c), gone = () => r() < 0.04 && ++lost, never = () => new Promise(() => {});
+    const api = { async post(path, body) { await time.wait(r() * 1250); if (gone()) return never(); let out, err; try { out = await time.during(direct.post(path, body)); } catch (e) { err = e; } await time.wait(r() * 1250); if (gone()) return never(); if (err) throw err; return out; } };
+    const messages = [], s = new RoundSession(api, rounds[i], { onOver: (m) => messages.push(m) });
+    await s.start(); await time.wait(r() * 1500);                  // the sound starts late, too
+    const zero = time.now(), how = person({ seed: 100 + i }), planned = []; let seen = 0, at;
+    while ((at = time.now() - zero) <= s.durationMs + 150 && !s.over) {
       for (; seen < s.notes.length; seen++) { const tap = how(s.notes[seen]); if (tap) planned.push(tap); }
       planned.sort((a, b) => a[0] - b[0]);
       while (planned.length && planned[0][0] <= at) s.tap(...planned.shift());
-      s.tick(at); await wait(40);
+      s.tick(at); await time.wait(40);
     }
     const answer = await s.finish();
     assert.deepEqual(messages, []); assert.ok(answer);
-    const { accuracy: _, ...score } = answer.result; assert.deepEqual(score, phoneScore(s));
+    const { accuracy: _, ...score } = answer.result; assert.deepEqual(score, phoneScore(s)); done++;
   };
-  await Promise.all(people.map(one));
+  const all = Promise.all(people.map(one));
+  await Promise.race([all, time.run()]);
+  if (done < 40) await Promise.race([all, new Promise((_, no) => setImmediate(no, new Error(`${40 - done} rounds never finished`)))]);
+  t.diagnostic(`${lost} messages lost`); assert.ok(lost > 20);
 });
 
 test('a song changed in the middle of a round stops it', async () => {
@@ -237,7 +262,7 @@ test('a machine is set aside, told so, and ranked only once a person clears it',
 test('a machine too careful to be sure of in one round is found over a few, and its earlier rounds are set aside too', async () => {
   // Always off by the same amount, on a song in step with a 60 Hz screen: once, a very steady person could just about do it.
   const beats = Array.from({ length: 42 }, (_, i) => [2000 + i * 600, 50]), id = await w.song(artist, { durationMs: 28_000, beats }), c = await w.user('careful');
-  const rounds = []; for (const late of [3, 9, 15, 21]) rounds.push((await play(w, c, { videoId: id, how: ([t, lane]) => [t + late, lane] })).answer);
+  const rounds = []; for (const late of [3, 9, 15, 21, 27]) rounds.push((await play(w, c, { videoId: id, how: ([t, lane]) => [t + late, lane] })).answer);
   assert.equal(rounds[0].underReview, false); assert.equal(rounds.at(-1).underReview, true);
   assert.equal((await c.get(`/api/arena/videos/${id}/board`)).body.board.length, 0, 'none of them stays on the board');
 });

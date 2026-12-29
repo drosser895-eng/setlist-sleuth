@@ -40,7 +40,7 @@ We plan to raise $1.5 million in a seed round. We plan to spend it on bringing i
 
 ## What could go wrong
 
-We hope artists will bring their fans, but we plan to find out with 10 of them before spending much. We plan to get a lawyer's written yes before any contest has a prize. We plan to have a person check the top of a contest before anyone wins, because our own checks can't catch every program that plays like a human.
+We hope artists will bring their fans, but we plan to find out with 10 of them before spending much. We plan to get a lawyer's written yes before any contest has a prize. A person has to clear the top scores before a contest names a winner, because our own checks can't catch every program that plays like a human.
 
 ## How it was built
 

@@ -11,9 +11,13 @@
 .btv-player-play:focus-visible { outline: none; }
 .btv-player-play:focus-visible span { outline: 4px solid var(--paper, #FFFDF4); outline-offset: 3px; }
 
-.btv-player-quality { position: absolute; top: 8px; right: 8px; }
-.btv-player-quality select { min-height: 44px; padding: 0 12px; font: inherit; font-weight: 700; font-size: 1rem; color: var(--ink, #17120F); background: var(--paper, #FFFDF4); border: 2px solid var(--ink, #17120F); border-radius: 0; cursor: pointer; }
-.btv-player-quality select:focus-visible { outline: 3px solid var(--yellow, #FFD21F); outline-offset: 2px; }
+.btv-player-quality { position: absolute; top: 0; right: 0; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.btv-player-quality[data-on], .btv-player-quality:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+@supports (-webkit-touch-callout: none) { .btv-player-quality { right: 50%; transform: translateX(50%); } }        /* an iPhone puts its own buttons in both corners */
+/* Easy to hit, small to look at: the words sit on a slim patch inside a 44 px box. */
+.btv-player-quality select { min-width: 56px; min-height: 44px; padding: 0 16px; font: inherit; font-weight: 700; font-size: 0.85rem; text-align: center; text-align-last: center; color: var(--paper, #FFFDF4); background: linear-gradient(rgb(23 18 15 / 0.8) 0 0) center / calc(100% - 16px) 26px no-repeat; border: 0; border-radius: 0; appearance: none; cursor: pointer; }
+.btv-player-quality option { color: var(--ink, #17120F); background: var(--paper, #FFFDF4); }
+.btv-player-quality select:focus-visible { outline: 3px solid var(--yellow, #FFD21F); outline-offset: -5px; }
 
 .btv-player-wait { position: absolute; top: 50%; left: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border: 6px solid var(--paper, #FFFDF4); border-top-color: var(--red, #F23557); border-radius: 50%; animation: btv-player-turn 0.9s linear infinite; pointer-events: none; }
 @keyframes btv-player-turn { to { transform: rotate(1turn); } }

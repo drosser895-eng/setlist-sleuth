@@ -19,9 +19,9 @@ const DEMO = [[900, 0], [1500, 1], [2100, 2], [2700, 1], [3300, 0], [3600, 1], [
  * loading, ready, counting, playing, adding, results, over (the round stopped, with a message) and failed.
  */
 export class Game {
-  constructor(canvas, { videoId, contestId, look, calm, keys, settings, onPhase }) {
+  constructor(canvas, { videoId, contestId, palette, calm, keys, settings, onPhase }) {
     Object.assign(this, { videoId, contestId, calm, settings, onPhase, keys: keys ? ['A', 'S', 'D'] : null });
-    this.stage = new Stage(canvas, { palette: look.palette, calm });
+    this.stage = new Stage(canvas, { palette, calm });
     this.phase = null; this.fingers = new Map(); this.demoRound = -1;
     this.watch = new ResizeObserver(() => this.stage.resize()); this.watch.observe(canvas);
     this.frame = requestAnimationFrame(this.#loop);
@@ -36,6 +36,7 @@ export class Game {
   }
 
   setPicture(img) { this.stage.setPicture(img); }
+  setPalette(palette) { if (this.stage.palette !== palette) { this.stage.palette = palette; this.stage.resize(); } }
   #go(phase, detail) { if (this.phase === 'gone') return; this.phase = phase; this.onPhase(phase, detail); }
 
   /** Gets a round and its sound. */

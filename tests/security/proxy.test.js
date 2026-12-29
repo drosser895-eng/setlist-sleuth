@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import { startTestServer } from '../helpers.js';
 
 test('the server warns once when a proxy is in front and TRUST_PROXY is 0', async (t) => {
@@ -20,9 +20,9 @@ test('the server warns once when a proxy is in front and TRUST_PROXY is 0', asyn
 });
 
 test('the Docker image will not start on an https address with TRUST_PROXY 0', () => {
-  const script = fileURLToPath(new URL('../../scripts/container-start.sh', import.meta.url));
+  const script = fs.readFileSync(new URL('../../scripts/container-start.sh', import.meta.url), 'utf8');       // passed as text: the other user may not be able to open this folder
   const notRoot = process.getuid() === 0 ? ['setpriv', '--reuid=65534', '--clear-groups'] : ['env'];      // as root it would set up the media disk
-  const start = (env) => spawnSync(notRoot[0], [...notRoot.slice(1), 'bash', script, 'echo', 'started'], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+  const start = (env) => spawnSync(notRoot[0], [...notRoot.slice(1), 'bash', '-c', script, 'container-start', 'echo', 'started'], { cwd: '/', env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
   for (const env of [{ PUBLIC_URL: 'https://a.example' }, { PUBLIC_URL: 'https://a.example', TRUST_PROXY: '0' }, { RENDER_EXTERNAL_URL: 'https://a.example' }]) {
     const r = start(env);
     assert.equal(r.status, 1);

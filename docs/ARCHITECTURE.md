@@ -31,13 +31,13 @@ Artist  { handle, displayName, bio, videoCount, tipProviders:['kofi',...], joine
 Video   { id, title, description, genre, artist:{handle,displayName}, durationMs, width, height, qualities:[360,480,720],
           posterUrl, streamUrl, views, publishedAt, arena: bool }
 MyVideo = Video + { status, statusReason, receivedBytes, sizeBytes, allowArena, createdAt }
-Contest { id, title, sponsor, prize (null while prizes are off), rules, startsAt, endsAt, state:'upcoming'|'open'|'closed'|'cancelled',
-          video:Video|null (null once the song was taken down), players, winners:[Row] and final:bool (closed only), note (cancelled only: why) }
+Contest { id, title, sponsor, prize (null while prizes are off), rules, startsAt, endsAt, state:'upcoming'|'open'|'checking'|'closed'|'cancelled',
+          video:Video|null (null once the song was taken down), players, winners:[Row] (closed only), note (cancelled only: why) }
 Row     { rank, handle (null for someone who deleted their account), displayName, score, accuracy, maxCombo, at }
 ```
 `streamUrl` = `/media/videos/:id/master.m3u8`, `posterUrl` = `/media/videos/:id/poster.jpg`, Arena clip = `/media/videos/:id/arena.m4a`.
 Genres: hip-hop, r-and-b, pop, electronic, rock, latin, afrobeats, reggae, country, gospel, jazz, other.
-Handles: 3–24 of a–z 0–9 _, stored lower case, reserved words refused. Passwords: 10–200 characters, common ones refused.
+Handles: 3–24 of a–z 0–9 _, stored lower case, reserved words refused. Handles and display names that read as BlazeTV or its staff are refused too, whatever letters or signs they are written with (`server/lib/names.js`). Passwords: 10–200 characters, common ones refused.
 
 ## API (all under /api, JSON)
 
@@ -77,7 +77,7 @@ Arena (`routes/arena.js`)
 - `POST /arena/rounds/:id/beat {seq, upTo, inputs:[[tMs,lane]]}` about every 1.5 s → `{notes:[...new], revealedMs}`
 - `POST /arena/rounds/:id/finish {upTo, inputs}` → `{result:{score,accuracy,maxCombo,perfect,great,good,missed,stray}, ranked:bool, rank, best, underReview:bool, newLooks:[...]}`
 
-How a contest ends: a minute after `endsAt` the server closes it, saves the final board in `contests.results` and sets `final`. If a round still waits for a check, it stays open to change until an admin has decided. An admin's later decision about a round or a person updates the saved board. While a contest is upcoming or open, the artist can't delete its song or switch off its Arena play. If the artist deletes their account or is banned, or an admin removes the video, the contest is called off. A contest that is over keeps its page, winners and board after its song is gone, and other people keep their rounds and looks (`rounds.video_id` becomes null).
+How a contest ends: no result stands until a person says so. After `endsAt` the state is `checking`, for as long as it takes, and the board is provisional. An admin looks at the top places (`/admin/contests/:id`) and clears or refuses each round; when one is refused, the places move up. Winners can be named only once the first three places (or as many as there are) are cleared by a person. That closes the contest and saves the board in `contests.results`. A later decision about a round or a person updates the saved board, and if that moves someone nobody has checked into the first three, the contest goes back to `checking`. All of it is in the audit log. When mail is set up, every admin gets one email when the wait begins and one more after 3 days (`server/arena/contestmail.js`). `contest_mails` is written before each email goes out, so a restart or a second server never sends it twice. While a contest is upcoming or open, the artist can't delete its song or switch off its Arena play. If the artist deletes their account or is banned, or an admin removes the video, the contest is called off. A contest that is over keeps its page, winners and board after its song is gone, and other people keep their rounds and looks (`rounds.video_id` becomes null).
 
 Why a score can't be faked: lanes are dealt from a secret seed for each round, so an old round's taps don't fit. The server shows notes only a few seconds ahead of its own clock and takes taps only for the moment that is really passing, so nobody can send a finished round at once. A tap is final when sent. The server counts the score itself; a score sent by the browser is ignored.
 
@@ -85,19 +85,36 @@ One tap answers one note. A tap in the wrong lane uses up the note it was neares
 
 A bad line: the phone asks again after 2 s without an answer, and the server never counts the same request twice. Taps may arrive up to 20 s late (`MAX_LAG_MS`). Waiting shows nobody more notes. A contest round must start early enough to finish, with those 20 s to spare, before the contest ends.
 
-Timing no human has (`server/arena/machine.js`): each check compares a round with the steadiest person we can imagine (6 ms of spread) on the same screen, and sets it aside when a person would do that about once in ten thousand rounds or less. It looks for errors packed too close together, errors with only a few values, errors that repeat in order, and the same taps as an earlier round. It works out whether taps fall on the screen's frames, because then a steady person's errors really do land on a few values. A person's last five rounds are also weighed together (`rounds.steadiness`); if only that shows a machine, those earlier rounds are set aside too. Rounds set aside go to a person and stay off the board until cleared.
+Timing no human has (`server/arena/machine.js`): part of every human tap is chance, so nobody can guess a person's next error to within a few milliseconds. For each round the server tries to guess each error from the others: from the hits around it, from any number of hits back, from the lane, the time between notes and the time in the song, from a wave or a straight rule, and from other rounds. It also looks for errors packed too close, few values, and one stretch far too exact. Each result is compared with the steadiest person we can imagine (6 ms of spread) on the same screen. A player's best 50 rounds are weighed together (`rounds.steadiness`), best first, so more tries or bad rounds in between never help. Rounds set aside go to a person and stay off the board until cleared. How far off each note was is kept in `rounds.errors`.
 
-What is left: a program that plays in real time with human-like mistakes can't be ruled out by any game. Neither can one with 5 ms of random wobble or more, which looks like a very good player. That is why a person checks the top of a contest before a prize is given.
+What it does, in made-up rounds (nobody has tested it on real players yet): of 102,000 honest rounds by 10,200 players (6 to 60 ms of spread; 30 to 240 Hz; slow drift, tiredness, odd habits), at most 19 were set aside, all from 3 players with 7 ms of spread on a 30 Hz screen and a song in step with it. None is ever refused without a person. Programs with one simple rule and little noise are nearly always caught within five rounds. Of 600 programs made of one to three random rules with noise on top, 45% were caught in one round, 73% within five, and the best of eight rounds was held for 71%. The rest got through.
+
+What is left: a program that copies the chance in human timing can't be told from a person by timing, and neither can many that mix a few rules or run on a slow screen. That is why a person checks the top of every contest, and why a winner should play a live or filmed round before getting a prize.
 
 Public numbers (`routes/numbers.js`)
-- `GET /numbers` → `{updatedAt, startedAt, week:{viewers,players,signedInPlayers,guestPlayers,returningPlayers,returnRate,tipClicks}, total:{artists,videos,views,players,signedInPlayers,guestPlayers,rounds,tipClicks,shares}, days:[{day,viewers,players,tipClicks}] (last 90), definitions:{...}}`. Only rounds with points count. From one address, at most 20 new guest players and 200 guest rounds a day are counted (`rounds.uncounted` marks the rest; addresses are never stored).
+- `GET /numbers` → `{updatedAt, startedAt, week:{viewers,players,signedInPlayers,guestPlayers,returningPlayers,returnRate,tipClicks}, total:{artists,videos,views,players,signedInPlayers,guestPlayers,rounds,tipClicks,shares}, days:[{day,viewers,players,tipClicks}] (last 90), definitions:{...}}`. Only rounds with points count. What one internet connection can add is capped, see below.
+
+What one connection can add to the public numbers in a day (`server/lib/countcaps.js`). Past a limit everything still works: the video plays, the round is scored, the tip link opens. It just isn't counted (`rounds.uncounted` marks such rounds).
+
+| | One home: an IPv4 address or an IPv6 /64 | The IPv6 /48 around it |
+|---|---|---|
+| Views | 200, 20 for one video, 15 a minute | 1,000, 100 for one video, 75 a minute |
+| New guest players | 20 | 100 |
+| Guest rounds | 200 | 1,000 |
+| Tip clicks | 100, 20 for one artist | 500, 100 for one artist |
+
+- One home gets 20 because that covers a family, a flat share or a cafe on one evening. The totals are higher, because the same people watch, play and tip more than one thing.
+- The /48 is there because one customer can own thousands of /64s and hop between them. It gets five homes' worth, not one, because a phone company can put many real people in one /48. So 60 hops still count as 60 guests, and the count stops at 100. Someone who owns a bigger block, or many blocks, gets more; these limits make cheating dear, not impossible.
+- A real crowd past a limit is counted too low: 300 people on one venue's Wi-Fi watching the same video count as 20. We would rather show too few than too many.
+- IPv4 has no second limit. Phone companies already put whole crowds behind one IPv4 address, and its neighbours are usually strangers.
+- Addresses stay in memory and are never stored, so a restart starts these counts again: each connection can then add one more day's worth. Keeping them in the database would mean storing a form of people's addresses, also in the backups, and we promise not to keep them.
 
 Admin (`routes/admin.js`), everyone else gets 404
-- `GET /admin/queue` → `{videos:[MyVideo], reports:[...], rounds:[...], counts}`
+- `GET /admin/queue` → `{videos:[MyVideo], reports:[...], rounds:[...], contests:[{id,title,endsAt}] (over, no winners named yet), counts}`
 - `POST /admin/videos/:id/{approve|reject|remove|restore} {reason?}`; approving makes the artist trusted, rejecting or removing takes that away, so their next upload is checked first
 - `POST /admin/reports/:id/{action|dismiss} {reason?}`; `action` also removes the video
-- `POST /admin/rounds/:id/{clear|refuse}`
+- `POST /admin/rounds/:id/{clear|refuse} {reason?}`; both also work on rounds nobody set aside
 - `POST /admin/users/:handle/{ban|unban|mark-test|unmark-test|reset-link}`; `GET /admin/users?q`
-- `GET /admin/contests` → `{contests:[Contest + roundsWaiting]}`; `POST /admin/contests`, `PATCH /admin/contests/:id`, `POST /admin/contests/:id/{close|cancel}`; `GET /admin/audit`
+- `GET /admin/contests` → `{contests:[Contest + roundsWaiting]}`; `POST /admin/contests`, `PATCH /admin/contests/:id`, `POST /admin/contests/:id/{end|close|cancel}`: `end` stops the playing early, `close` names the winners (409 while a top place isn't cleared); `GET /admin/contests/:id/places` → `{contest, toCheck, canName, places:[Row without maxCombo + {round:{id,review,reason,odd,errors,average,spread}, player:{joinedAt,rounds,here,refused,flagged,alike}}]}` (top 10); `GET /admin/audit`
 
 Pages (`routes/pages.js`): `/v/:id`, `/a/:handle`, `/arena/c/:id` get a title, description and picture for link previews; everything else gets the web app.

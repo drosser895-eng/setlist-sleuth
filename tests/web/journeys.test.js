@@ -44,15 +44,19 @@ test('the main journeys, on a phone and a laptop', async (t) => {
     await counted;
 
     const playRound = player(page);
-    await link(page, 'Play this song in the Arena').click();
+    await link(page, 'Play it as a game').click();
     await playRound();
     assert.match(await page.locator('.arena-strip').first().innerText(), /Sign up and your next round counts/);
     await button(page, 'Sign up free').click();
     await signUp(page, 'fan');
     await page.waitForURL((url) => url.pathname === `/arena/play/${song.id}`);
-    await page.getByText('Ranked round').waitFor();
+    await page.getByText('This round counts on the score board.').waitFor();
+    await page.route('**/finish', async (r) => { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...await answer.json(), newLooks: ['silver'] } }); });
     await playRound();
     assert.match(await page.locator('.arena-strip').first().innerText(), /Number 1 on this song/);
+    await button(page, 'Use it').click();                    // new colors go on right here, and the result stays
+    await page.getByText("It's on. Play again to see it.").waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('btv-look')), 'silver');
     await button(page, 'Share my score').click();
     await page.getByText(/copied/i).waitFor();
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), new RegExp(`/arena/play/${song.id}`));
@@ -68,6 +72,21 @@ test('the main journeys, on a phone and a laptop', async (t) => {
     await button(page, 'Share').click();
     await page.getByText(/copied/i).waitFor();
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), new RegExp(`/v/${song.id}$`));
+
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('not allowed')); });       // some apps' own browsers can do neither
+    await button(page, 'Share').click();
+    const box = page.getByLabel('Link to share');
+    await box.waitFor();
+    assert.match(await box.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), new RegExp(`/v/${song.id}$`), 'the link is ready to copy');
+    await button(page, 'Close').click();
+
+    await page.setViewportSize({ width: 844, height: 390 });                       // the phone on its side
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const tabs = await page.locator('.tabs').boundingBox();
+    for (const part of [heading(page, 'Low Tide'), button(page, 'Tip mara'), link(page, 'Play it as a game')]) {
+      const at = await part.boundingBox();
+      assert.ok(at.y + at.height <= tabs.y + 1, `${await part.innerText()} is in sight`);
+    }
 
     const { total } = (await server.client().get('/api/numbers')).body;
     assert.deepEqual([total.views, total.players, total.rounds, total.tipClicks], [1, 1, 2, 1]);
@@ -171,7 +190,7 @@ test('the main journeys, on a phone and a laptop', async (t) => {
     await page.getByLabel('Email').fill('mara@example.test');
     await page.getByLabel('Password', { exact: true }).fill('brand new kettle train');
     await button(page, 'Log in').click();
-    await link(page, 'Your studio').waitFor();
+    await page.locator('.tabs').getByRole('link', { name: 'You' }).waitFor();
     assert.deepEqual(page.faults, []);
   });
 });

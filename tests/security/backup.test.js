@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDb } from '../../server/db.js';
-import { startTestServer } from '../helpers.js';
+import { dropDb, startTestServer } from '../helpers.js';
 
 const script = (name, args, env) => new Promise((ok) => {
   const file = fileURLToPath(new URL(`../../scripts/${name}`, import.meta.url));
@@ -29,8 +29,7 @@ test('a backup put back on an empty site gives the same accounts, videos and fil
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'blaze-backup-'));
   t.after(async () => {
     fs.rmSync(work, { recursive: true, force: true });
-    await s.db.query(`drop database if exists ${otherName} with (force)`);
-    await s.stop();
+    try { await dropDb(s.db, otherName); } finally { await s.stop(); }
   });
   const artist = await s.user('backedup');
   const file = crypto.randomBytes(300_000);
@@ -74,7 +73,8 @@ test('a backup put back on an empty site gives the same accounts, videos and fil
   assert.equal((await look()).files.length, 2, 'a damaged backup must not touch what is there');
   fs.writeFileSync(dump, good);
 
-  assert.equal((await script('restore.sh', [backup, '--replace'], to)).code, 0);
+  const back = await script('restore.sh', [backup, '--replace'], to);
+  assert.equal(back.code, 0, back.output);
   assert.deepEqual(await look(), before);
 });
 
